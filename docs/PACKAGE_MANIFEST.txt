@@ -1,0 +1,7 @@
+Checkpoint K Behavior Test Design package
+Generated: 2026-11-29
+Source ZIP: Checkpoint_K_Component_Coverage_Source_20261129_231301.zip
+Component records: 57
+Behavior design rows: 57
+Executed tests: 0
+Status: DRAFT FOR REVIEW; all cases Not Run.

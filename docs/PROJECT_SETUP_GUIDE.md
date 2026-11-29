@@ -85,7 +85,7 @@ inspeksi dapat berstatus `Passed` sementara `evidence_status` berstatus
 `failed`. Kegagalan evidence tetap membuat terminal workflow berstatus gagal.
 
 
-Sanitasi report/evidence/log menerapkan redaksi pada field sensitif dan pola teks sintetis seperti `password=value`, `token=value`, `credential=value`, serta API key. URL yang disimpan sebagai URL menghilangkan query dan fragment; `response_preview` selalu menjadi `[REDACTED]`. Sanitasi berbasis pola tidak dapat mengenali semua format rahasia. Jangan memasukkan kredensial nyata ke judul halaman, teks tautan, metadata, konfigurasi, report, evidence, atau log.
+Sanitasi report/evidence/log menerapkan redaksi pada field sensitif dan pola teks sintetis seperti `password=value`, `token=value`, `credential=value`, serta API key. URL yang disimpan sebagai URL menghilangkan query dan fragment; `response_preview` selalu menjadi `[REDACTED]`. Sanitasi berbasis pola tidak dapat mengenali semua format rahasia, termasuk token opak arbitrer pada fragment URL; gunakan `sanitize_url` untuk URL terstruktur karena menghapus fragment sepenuhnya. Jangan memasukkan kredensial nyata ke judul halaman, teks tautan, metadata, konfigurasi, report, evidence, atau log.
 
 Evidence Viewer dapat menampilkan metadata, membuka screenshot, dan memverifikasi hash. Jangan mengubah file evidence setelah registrasi jika ingin mempertahankan verifikasi; perubahan akan terdeteksi sebagai mismatch.
 

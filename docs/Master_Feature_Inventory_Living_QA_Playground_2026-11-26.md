@@ -1,5 +1,8 @@
 # Master Feature Inventory — Living QA Playground
 
+> **Current source snapshot — 29 November 2026:** registry frontend berisi **57 komponen** (21 `implemented`, 19 `partial`, 17 `not_implemented`) dan **72 runtime scenarios** (15 fixed + 57 DOM candidate scans). `Run safe checks` menjalankan 70 record: 57 inventory scans + 13 fixed non-security scenarios; 2 security scenarios dikecualikan. Hasil inventory scan bukan functional behavior pass. Ringkasan 56 komponen di bawah dipertahankan sebagai catatan historis, bukan status terkini.
+
+
 **Tanggal audit:** 26 November 2026
 **Sumber frontend:** `QA_Playground_Source_20261126_113647.zip` (17 entries)
 **Sumber server:** `playground_server.py` (1,388 bytes)

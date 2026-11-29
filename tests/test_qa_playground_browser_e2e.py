@@ -231,7 +231,9 @@ class QAPlaygroundBrowserE2ETests(unittest.TestCase):
         self.page.wait_for_url("**/#home")
         self.page.locator("[data-qa-nav]").first.click()
         self.page.wait_for_url("**/#qa-lab")
-        self.assertTrue(self.page.locator("#qaWorkbench").is_visible())
+        workbench = self.page.locator("#qaWorkbench")
+        workbench.wait_for(state="visible", timeout=5000)
+        self.assertTrue(workbench.is_visible())
 
     def test_catalog_search_scan_and_clear_lifecycle(self):
         self.open_qa_lab()

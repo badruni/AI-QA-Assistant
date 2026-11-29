@@ -46,6 +46,9 @@ def sanitize_url(value):
 
     Fragments are omitted because they are not needed for an HTTP request and
     are commonly used to carry client-side authentication tokens.
+    This also removes any client-side token carried in a fragment.
+
+    Non-string input returns "[URL_REDACTED]".
     """
     if not isinstance(value, str):
         return "[URL_REDACTED]"
@@ -74,6 +77,7 @@ def sanitize_url(value):
 # Menyamarkan pola key=value atau key: value.
 KEY_VALUE_PATTERN = re.compile(
     rf"""(?i)(["']?(?:{SECRET_KEYS})["']?\s*[:=]\s*)"""
+    r"""(?!\[REDACTED(?: AUTH TOKEN| JWT)?\])"""
     r"""(?:"[^"]*"|'[^']*'|[^\s,;&}}\]]+)"""
 )
 
@@ -109,7 +113,7 @@ JWT_PATTERN = re.compile(
 URL_SECRET_PATTERN = re.compile(
     r"(?i)([?&](?:[^?&=]*(?:password|passwd|pwd|token|api[-_]?key|"
     r"authorization|cookie|secret|credential|session|signature|"
-    r"accesskeyid|privatekey|authentication)[^?&=]*|sig)=)"
+    r"accesskeyid|privatekey|authentication|auth(?!or)|apikey)[^?&=]*|sig)=)"
     r"[^&#\s]+"
 )
 
@@ -118,6 +122,13 @@ def sanitize_text(value):
     """
     Menyamarkan pola informasi sensitif dalam teks.
     Fungsi ini tidak menjamin seluruh rahasia dapat terdeteksi.
+
+    URL fragments are not parsed. Key=value fragments may be redacted by the
+    generic key-value patterns, and JWT-shaped fragments by JWT_PATTERN, but
+    arbitrary opaque tokens in fragments are not reliably detected. For
+    structured URLs, use sanitize_url, which drops fragments entirely.
+
+    Non-string input is converted with str().
     """
 
     text = str(value)

@@ -1,0 +1,17 @@
+﻿test_method,explicit_runtime_id_link,functional_scope_from_method_name,execution_status_in_source_zip
+test_footer_hash_target_and_internal_hash_links,,footer hash target and internal hash links,Definition only; Checkpoint J execution result is documented separately
+test_theme_toggle_persists_and_restores,,theme toggle persists and restores,Definition only; Checkpoint J execution result is documented separately
+test_hero_carousel_next_and_dot_state,,hero carousel next and dot state,Definition only; Checkpoint J execution result is documented separately
+test_gallery_dialog_focus_and_restore,,gallery dialog focus and restore,Definition only; Checkpoint J execution result is documented separately
+test_mobile_drawer_focus_escape_and_restore,,mobile drawer focus escape and restore,Definition only; Checkpoint J execution result is documented separately
+test_workbench_tabs_support_arrow_keyboard,,workbench tabs support arrow keyboard,Definition only; Checkpoint J execution result is documented separately
+test_threshold_scenario_checks_boundary_values,SCN-X-002,threshold scenario checks boundary values,Definition only; Checkpoint J execution result is documented separately
+test_safe_checks_and_export_schema,,safe checks and export schema,Definition only; Checkpoint J execution result is documented separately
+test_responsive_viewport_matrix_records_geometry,,responsive viewport matrix records geometry,Definition only; Checkpoint J execution result is documented separately
+test_homepage_and_qa_lab_hash_navigation,,homepage and qa lab hash navigation,Definition only; Checkpoint J execution result is documented separately
+test_catalog_search_scan_and_clear_lifecycle,,catalog search scan and clear lifecycle,Definition only; Checkpoint J execution result is documented separately
+test_403_simulation_stays_local_and_reports_limit,,403 simulation stays local and reports limit,Definition only; Checkpoint J execution result is documented separately
+test_reduced_motion_preference_is_respected,,reduced motion preference is respected,Definition only; Checkpoint J execution result is documented separately
+test_no_uncaught_page_errors_during_core_flows,,no uncaught page errors during core flows,Definition only; Checkpoint J execution result is documented separately
+test_checkpoint_e_accessibility_scenario_and_export_metadata,SCN-A-003,checkpoint e accessibility scenario and export metadata,Definition only; Checkpoint J execution result is documented separately
+test_checkpoint_e_functional_tab_scenario_exports_as_behavioral,SCN-N-003,checkpoint e functional tab scenario exports as behavioral,Definition only; Checkpoint J execution result is documented separately

@@ -87,6 +87,100 @@ class TestSensitiveDataFilter(unittest.TestCase):
 
         self.assert_secret_hidden(jwt, jwt)
 
+    def test_idempotency_placeholders(self):
+        placeholders = (
+            "[REDACTED]",
+            "[REDACTED AUTH TOKEN]",
+            "[REDACTED JWT]",
+        )
+        keys = ("password", "token", "secret", "authorization")
+        for placeholder in placeholders:
+            for key in keys:
+                value = f"{key}={placeholder}"
+                self.assertEqual(
+                    sanitize_text(value), value,
+                    msg=f"Not idempotent for {value!r}: {sanitize_text(value)!r}",
+                )
+
+    def test_idempotency_seven_synthetic_inputs(self):
+        inputs = (
+            "https://example.com/?auth=synthetic_secret",
+            "https://example.com/?access_token=synthetic_secret",
+            "https://example.com/#access_token=synthetic_secret",
+            "https://synthetic_user:synthetic_password@example.com/",
+            "Authorization: Bearer synthetic_token",
+            "auth=synthetic_secret",
+            "Cookie: sessionid=synthetic_session",
+        )
+        for original in inputs:
+            once = sanitize_text(original)
+            twice = sanitize_text(once)
+            self.assertEqual(
+                once, twice,
+                msg=f"Not idempotent for {original!r}: {once!r} != {twice!r}",
+            )
+
+    def test_fragment_key_value_redacted_by_sanitize_text(self):
+        value = "https://example.com/#access_token=synthetic_secret"
+        result = sanitize_text(value)
+        self.assertNotIn("synthetic_secret", result)
+        self.assertIn("[REDACTED]", result)
+
+    def test_fragment_jwt_redacted_by_sanitize_text(self):
+        jwt = (
+            "eyJhbGciOiJIUzI1NiJ9."
+            "eyJzdWIiOiIxMjM0NTY3ODkwIn0."
+            "abcdefghijklmnop123456"
+        )
+        value = f"https://example.com/#{jwt}"
+        result = sanitize_text(value)
+        self.assertNotIn(jwt, result)
+        self.assertIn("[REDACTED JWT]", result)
+
+    def test_fragment_bare_opaque_token_not_redacted_by_sanitize_text(self):
+        value = "https://example.com/#opaque_token_12345"
+        # Documented limitation: arbitrary opaque fragment tokens are not detected.
+        self.assertEqual(sanitize_text(value), value)
+
+    def test_sanitize_url_drops_fragment(self):
+        value = "https://example.com/path#access_token=synthetic_secret"
+        result = sanitize_url(value)
+        self.assertNotIn("synthetic_secret", result)
+        self.assertNotIn("access_token", result)
+        self.assertEqual(result, "https://example.com/path")
+
+    def test_url_secret_pattern_positive_params(self):
+        params = (
+            "auth", "apikey", "X-Amz-Signature", "sig", "signature",
+            "access_token", "client_secret", "credential", "session", "password",
+        )
+        for param in params:
+            value = f"https://example.com/?{param}=SYNTHETIC_SECRET_2026"
+            result = sanitize_text(value)
+            self.assertNotIn("SYNTHETIC_SECRET_2026", result, msg=f"{param} not redacted: {result}")
+            self.assertIn("[REDACTED]", result, msg=f"{param} missing marker: {result}")
+
+    def test_url_secret_pattern_negative_params(self):
+        params = (
+            "lang", "page", "foo", "q", "limit", "offset", "sort", "format",
+            "view", "category", "tag", "ref", "source", "author",
+        )
+        for param in params:
+            value = f"https://example.com/?{param}=SAFE_VALUE_2026"
+            result = sanitize_text(value)
+            self.assertIn("SAFE_VALUE_2026", result, msg=f"{param} wrongly redacted: {result}")
+            self.assertNotIn("[REDACTED]", result, msg=f"{param} unexpected marker: {result}")
+
+    def test_input_contracts(self):
+        self.assertEqual(sanitize_text(None), "None")
+        self.assertEqual(sanitize_text(123), "123")
+        self.assertEqual(sanitize_text(""), "")
+        self.assertEqual(sanitize_url(None), "[URL_REDACTED]")
+        self.assertEqual(sanitize_url(""), "[URL_REDACTED]")
+        self.assertEqual(sanitize_url("not a url"), "[URL_REDACTED]")
+        self.assertEqual(sanitize_url("http:///bad"), "[URL_REDACTED]")
+        self.assertEqual(sanitize_url("https://example.com?token=x"), "https://example.com?token=[REDACTED]")
+
 
 if __name__ == "__main__":
     unittest.main()

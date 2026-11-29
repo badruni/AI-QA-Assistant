@@ -47,15 +47,11 @@ _URL_SECRET = re.compile(
 
 
 def sanitize_text(value):
-    """Menyaring data sensitif sebelum ditulis ke file log."""
-    text = str(value)
+    """Menyaring data sensitif sebelum ditulis ke file log.
 
-    text = _QUOTED_SECRET.sub(r"\1[REDACTED]", text)
-    text = _UNQUOTED_SECRET.sub("[REDACTED]", text)
-    text = _BEARER_PATTERN.sub("Bearer [REDACTED]", text)
-    text = _URL_SECRET.sub(r"\1[REDACTED]", text)
-
-    return text
+    Delegates to core.security.sanitize_text as the single source of truth.
+    """
+    return sanitize_sensitive_text(value)
 
 
 
@@ -104,8 +100,19 @@ def _get_log_path(folder, prefix, incoming_size=0):
 
 
 def _write_record(folder, prefix, content):
-    """Menambahkan satu catatan ke file log."""
-    safe_content = sanitize_sensitive_text(content)
+    """Menambahkan satu catatan ke file log.
+
+    Content is sanitized as free-form text via sanitize_sensitive_text.
+    Structured URL sanitization (core.security.sanitize_url) is intentionally
+    not applied here because log content is text, not structured URL fields;
+    callers requiring URL-specific redaction should sanitize before logging.
+    """
+    try:
+        safe_content = sanitize_sensitive_text(content)
+    except Exception:
+        print("[LOG ERROR] Sanitization failed. Log entry not written.")
+        return
+
     record = safe_content.rstrip() + "\n\n"
     encoded_size = len(record.encode("utf-8"))
 
@@ -128,7 +135,7 @@ def _write_record(folder, prefix, content):
     except OSError as error:
         print(
             "[LOG ERROR] Tidak dapat menulis log. "
-            f"Periksa izin folder dan ruang penyimpanan. Detail: {error}"
+            f"Periksa izin folder dan ruang penyimpanan. ({type(error).__name__})"
         )
 
 
