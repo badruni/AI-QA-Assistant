@@ -4,7 +4,7 @@ Run via: python -m pytest tests/test_document_generator.py
 or via: tools/run_tests_isolated.py
 
 SETUP: Set AI_QA_DATA_DIR BEFORE importing this module:
-  set AI_QA_DATA_DIR=C:/Users/ASUS/TempTest
+  set AI_QA_DATA_DIR=%TEMP%\ai_qa_test_dataroot
 
 The test module sets up its own temporary DataRoot in setUpClass.
 Note: setUpClass runs after module imports, so we set the environment

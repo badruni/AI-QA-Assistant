@@ -7,6 +7,9 @@ import threading
 import unittest
 from pathlib import Path
 
+# Repository root resolved dynamically so subprocess cwd works on any machine.
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
 _TMP = Path(tempfile.mkdtemp(prefix="ev_s_test_"))
 _TMP.mkdir(parents=True, exist_ok=True)
 (_TMP / "projects").mkdir(parents=True, exist_ok=True)
@@ -330,7 +333,7 @@ class TestLockHolderNotStealable(unittest.TestCase):
         holder = subprocess.Popen(
             [sys.executable, str(holder_script), str(self.root)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
-            cwd=r"C:\Users\ASUS\Projects\AI-QA-Assistant",
+            cwd=str(_REPO_ROOT),
         )
         import time
         time.sleep(0.5)
@@ -353,7 +356,7 @@ class TestLockHolderNotStealable(unittest.TestCase):
         acq = subprocess.Popen(
             [sys.executable, str(acq_script), str(self.root)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
-            cwd=r"C:\Users\ASUS\Projects\\AI-QA-Assistant",
+            cwd=str(_REPO_ROOT),
         )
         out, err = acq.communicate(timeout=30)
         self.assertIn("timeout", out.decode())
@@ -393,7 +396,7 @@ class TestLockHolderNotStealable(unittest.TestCase):
         p = subprocess.Popen(
             [sys.executable, str(script), str(self.root)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
-            cwd=r"C:\Users\ASUS\Projects\AI-QA-Assistant",
+            cwd=str(_REPO_ROOT),
         )
         out, err = p.communicate(timeout=30)
         self.assertEqual(p.returncode, 0, err.decode())

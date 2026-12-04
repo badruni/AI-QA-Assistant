@@ -22,7 +22,16 @@ class FRScenarioEvidenceCrosswalkTests(unittest.TestCase):
         self.assertEqual(len(set(ids)), 16)
 
     def test_matrix_has_22_unique_planning_scenarios(self):
-        block = self.matrix.split("## 6. Test Scenario Matrix", 1)[1].split("## 7.", 1)[0]
+        # Locate the section by title, not by section number, so renumbering
+        # or retitling other sections cannot break this test.
+        heading = re.search(
+            r"^##\s+.*\bTest Scenario Matrix\b.*$", self.matrix, re.M
+        )
+        if heading is None:
+            self.fail("Test Scenario Matrix section not found in REQUIREMENTS_TEST_MATRIX.md")
+        remainder = self.matrix[heading.end():]
+        next_heading = re.search(r"^##\s+", remainder, re.M)
+        block = remainder[:next_heading.start()] if next_heading else remainder
         ids = re.findall(r"^\|\s*(SCN-[A-Z0-9]+-\d{3})\s*\|", block, re.M)
         self.assertEqual(len(ids), 22)
         self.assertEqual(len(set(ids)), 22)

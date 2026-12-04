@@ -417,6 +417,19 @@ def inspect_images(config, timeout_ms=30000, controller=None, progress=None):
                     status=ResultStatus.PASSED,
                     message="Gambar berhasil dimuat dan didekode browser.",
                 )
+            elif image["complete"] and image["currentSrc"] and http_status is None:
+                # The request was aborted or dropped before any HTTP response
+                # was observed (for example a transient connection failure).
+                # Without a response we cannot assert a decode failure.
+                result = ImageInspectionResult(
+                    image_url=image_url,
+                    http_status=None,
+                    status=ResultStatus.INCONCLUSIVE,
+                    message=(
+                        "Gambar tidak dapat diverifikasi: tidak ada respons HTTP "
+                        "yang tercatat (request dibatasi atau koneksi gagal)."
+                    ),
+                )
             elif image["complete"] and image["currentSrc"]:
                 result = ImageInspectionResult(
                     image_url=image_url,

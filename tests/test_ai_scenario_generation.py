@@ -77,62 +77,63 @@ class AIProviderTests(unittest.TestCase):
         provider = OllamaProvider(AIConfig(enabled=False))
         self.assertFalse(provider.is_available())
 
-    @patch("core.ai_provider.OllamaProvider._open")
-    def test_status_checks_installed_model(self, mocked):
-        mocked.return_value.__enter__.return_value.read.return_value = json.dumps({
+    @patch("core.ai_provider.urllib.request.build_opener")
+    def test_status_checks_installed_model(self, mocked_build):
+        mocked_build.return_value.open.return_value = io.BytesIO(json.dumps({
             "models": [{"name": "llama3.2:1b"}]
-        }).encode()
+        }).encode())
         provider = OllamaProvider(AIConfig(enabled=True))
         self.assertTrue(provider.is_available())
 
-    @patch("core.ai_provider.OllamaProvider._open")
-    def test_generate_returns_response_after_model_check(self, mocked):
+    @patch("core.ai_provider.urllib.request.build_opener")
+    def test_generate_returns_response_after_model_check(self, mocked_build):
         tags = json.dumps({"models": [{"name": "llama3.2:1b"}]}).encode()
         result = json.dumps({"response": "[]"}).encode()
-        first = io.BytesIO(tags)
-        second = io.BytesIO(result)
-        mocked.side_effect = [first, second]
+        mocked_build.return_value.open.side_effect = [
+            io.BytesIO(tags), io.BytesIO(result),
+        ]
         provider = OllamaProvider(AIConfig(enabled=True))
         self.assertEqual(provider.generate("prompt"), "[]")
 
-    @patch("core.ai_provider.OllamaProvider._open")
-    def test_generate_sends_json_schema_as_format(self, mocked):
+    @patch("core.ai_provider.urllib.request.build_opener")
+    def test_generate_sends_json_schema_as_format(self, mocked_build):
         tags = io.BytesIO(json.dumps({"models": [{"name": "llama3.2:1b"}]}).encode())
         result = io.BytesIO(json.dumps({"response": "[]"}).encode())
-        mocked.side_effect = [tags, result]
+        mocked_build.return_value.open.side_effect = [tags, result]
         provider = OllamaProvider(AIConfig(enabled=True))
         schema = {"type": "array", "items": {"type": "object"}}
         provider.generate("prompt", response_format=schema)
-        request = mocked.call_args_list[1].args[0]
+        request = mocked_build.return_value.open.call_args_list[1].args[0]
         payload = json.loads(request.data.decode("utf-8"))
         self.assertEqual(payload["format"], schema)
         self.assertFalse(payload["stream"])
 
-    @patch("core.ai_provider.OllamaProvider._open")
-    def test_generate_times_out_with_clear_error(self, mocked):
+    @patch("core.ai_provider.urllib.request.build_opener")
+    def test_generate_times_out_with_clear_error(self, mocked_build):
         tags = io.BytesIO(json.dumps({"models": [{"name": "llama3.2:1b"}]}).encode())
-        mocked.side_effect = [tags, TimeoutError("timed out")]
+        mocked_build.return_value.open.side_effect = [tags, TimeoutError("timed out")]
         provider = OllamaProvider(AIConfig(enabled=True))
         with self.assertRaises(AIProviderTimeout):
             provider.generate("prompt")
 
-    @patch("core.ai_provider.OllamaProvider._open")
-    def test_generate_http_error_is_reported(self, mocked):
+    @patch("core.ai_provider.urllib.request.build_opener")
+    def test_generate_http_error_is_reported(self, mocked_build):
         tags = io.BytesIO(json.dumps({"models": [{"name": "llama3.2:1b"}]}).encode())
         error = urllib.error.HTTPError(
             "http://localhost:11434/api/generate", 500, "boom", None, io.BytesIO(b""),
         )
         self.addCleanup(error.close)
-        mocked.side_effect = [tags, error]
+        mocked_build.return_value.open.side_effect = [tags, error]
         provider = OllamaProvider(AIConfig(enabled=True))
         with self.assertRaises(AIProviderError):
             provider.generate("prompt")
 
-    @patch("core.ai_provider.OllamaProvider._open")
-    def test_generate_rejects_non_object_response_format(self, mocked):
+    @patch("core.ai_provider.urllib.request.build_opener")
+    def test_generate_rejects_non_object_response_format(self, mocked_build):
         provider = OllamaProvider(AIConfig(enabled=True))
         with self.assertRaises(ValueError):
             provider.generate("prompt", response_format=["not", "a", "schema"])
+        mocked_build.assert_not_called()
 
 
 class AIScenarioGeneratorTests(unittest.TestCase):
