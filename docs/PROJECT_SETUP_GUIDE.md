@@ -22,6 +22,41 @@ Untuk regresi lokal:
 .\.venv-scanner\Scripts\python.exe -m unittest discover -s tests
 ```
 
+## Menjalankan Playground Server Lokal
+
+Buka PowerShell pertama dan jalankan server playground:
+
+```powershell
+Set-Location "C:\Users\ASUS\Projects\AI-QA-Assistant"
+& ".\.venv-scanner\Scripts\python.exe" ".\local_test_site\playground_server.py"
+```
+
+Biarkan terminal tetap terbuka. URL Playground: `http://127.0.0.1:8000/`
+
+Pastikan server Playground aktif sebelum menjalankan Test Run menu 12. Server ini proses terpisah dari agent.py.
+
+## Menjalankan Aplikasi di PowerShell Kedua
+
+Buka PowerShell kedua dan konfigurasikan environment:
+
+```powershell
+Set-Location "C:\Users\ASUS\Projects\AI-QA-Assistant"
+$env:AI_QA_DATA_DIR = "C:\Users\ASUS\AI_QA_Assistant_Data"
+& ".\.venv-scanner\Scripts\python.exe" ".\agent.py"
+```
+
+Pastikan `AI_QA_DATA_DIR` telah dikonfigurasi — aplikasi saat ini **wajib** memiliki konfigurasi ini (bukan opsional).
+
+## Pemeriksaan Port
+
+Sebelum Test Run, verifikasi port 8000 tersedia:
+
+```powershell
+Test-NetConnection 127.0.0.1 -Port 8000
+```
+
+Hasilnya `TcpTestSucceeded` harus `True`. Jangan gunakan `Test-Path` untuk memeriksa port.
+
 ## Proyek dan data
 
 Dari menu aplikasi, buat proyek memakai ID yang hanya terdiri atas huruf, angka, `_`, atau `-`, lalu pilih proyek aktif. Masukkan URL HTTP(S) hanya setelah cakupan izin dikonfirmasi. Setiap proyek menyimpan konfigurasi, `logs/`, `reports/`, `evidence/`, dan dokumentasi di `projects/<project_id>/`. Jangan memasukkan kredensial ke config, issue, URL query, report, log, atau evidence.
@@ -30,24 +65,24 @@ Sebelum Unified QA, buka menu **11. Kelola Otorisasi QA**. Otorisasi dibuat per 
 
 Jangan mengedit atau memindahkan folder proyek ketika aplikasi sedang berjalan. Backup harus dibuat ke lokasi baru yang tidak menimpa backup terdahulu. Prosedur backup, restore staging, update, dan rollback dijelaskan dalam [Portable Setup Guide](PORTABLE_SETUP_GUIDE.md).
 
-### Lokasi data eksternal (opsional)
+### Konfigurasi DataRoot Wajib
 
-Secara default, aplikasi menyimpan data proyek di folder `projects/` dan System Log di folder `logs/` pada direktori aplikasi.
+Konfigurasi `AI_QA_DATA_DIR` wajib dikonfigurasi sebelum menjalankan aplikasi. Aplikasi **tidak akan memulai** inisialisasi DataRoot jika variabel environment kosong atau path tidak valid.
 
-Jika ingin memisahkan data dari source code, atur environment variable `AI_QA_DATA_DIR` sebelum menjalankan aplikasi. Gunakan absolute path.
+Path DataRoot **harus absolut** dan **harus berada di luar direktori repository aplikasi** (source code). Konfigurasi yang salah akan menyebabkan `RuntimeError: AI_QA_DATA_DIR belum dikonfigurasi`.
 
-Contoh PowerShell:
+Contoh PowerShell yang benar:
 
 ```powershell
-$env:AI_QA_DATA_DIR = 'D:\AI_QA_Assistant_Data'
+$env:AI_QA_DATA_DIR = 'C:\Users\ASUS\AI_QA_Assistant_Data'
 python agent.py
 ```
 
-Dengan konfigurasi tersebut, data proyek berada di `D:\AI_QA_Assistant_Data\projects\` dan System Log berada di `D:\AI_QA_Assistant_Data\logs\`. Template proyek tetap dibaca dari folder `config/` aplikasi.
+Dengan konfigurasi tersebut, data proyek berada di `C:\Users\ASUS\AI_QA_Assistant_Data\projects\` dan System Log berada di `C:\Users\ASUS\AI_QA_Assistant_Data\logs/`. Template proyek tetap dibaca dari folder `config/` aplikasi.
 
-Pengaturan `$env:` berlaku untuk sesi PowerShell saat ini. Jika variabel tidak diatur, aplikasi kembali menggunakan lokasi data lama di direktori aplikasi. Jangan mengubah lokasi data ketika aplikasi sedang berjalan.
+Pengaturan `$env:` berlaku untuk sesi PowerShell saat ini. Jika variabel `AI_QA_DATA_DIR` tidak disetel, aplikasi akan gagal memulai dan keluar dengan error.
 
-Catatan: konfigurasi ini memusatkan lokasi `projects/` dan `logs/`. Pemisahan namespace berdasarkan klien (`client_id`) dan migrasi data klien merupakan pekerjaan lanjutan; fitur tersebut belum dinyatakan selesai.
+Catatan: konfigurasi ini menentukan lokasi data eksternal yang memisahkan data proyek dari source code repository. Pemisahan namespace berdasarkan klien (`client_id`) dan migrasi data klien merupakan pekerjaan lanjutan; fitur tersebut belum dinyatakan selesai.
 
 ## Unified QA Workflow
 

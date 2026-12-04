@@ -1,458 +1,406 @@
-# Jadwal Kerja Harian — AI QA Assistant + MyDreamZone
-**Versi:** 1.0
-**Dibuat:** 25 November 2026
-**Jam kerja:** 10 jam per hari, Senin–Jumat
-**Mulai:** Kamis, 26 November 2026
-**Target utama:** 25 hari kerja (250 jam)
-**Cadangan:** 5 hari kerja (50 jam)
-**Target selesai rencana:** Kamis, 31 Desember 2026
-**Buffer hingga:** Jumat, 8 Januari 2027
+# Jadwal Kerja Harian — AI QA Assistant + MyDreamZone (v2.0)
 
-> Jadwal ini adalah rencana kerja, bukan jaminan selesai. Tanggal 25 Desember 2026 dan 1 Januari 2027 diasumsikan libur. Sabtu dan Minggu tidak dijadwalkan. Jika ada hari libur/cuti tambahan, jadwal bergeser.
+**Versi:** 2.0
+**Tanggal efektif:** 1 Desember 2026 (Asia/Jakarta)
+**Menggantikan:** v1.0 (25 November 2026)
+**Acuan roadmap:** `MASTER_PROJECT_ROADMAP_ACCEPTANCE_CRITERIA.md` v2.0
+**Target terdekat:** demo Website end-to-end, Jumat 4 Desember 2026
+**Jam kerja:** 8–12 jam per hari, Senin–Jumat; Sabtu/Minggu libur
+**Hari libur yang diasumsikan:** 25 Desember 2026 dan 1 Januari 2027
+
+> Jadwal ini adalah rencana, bukan jaminan. Tanggal lama tidak dipertahankan hanya karena sudah tertulis. Beban kerja disusun ulang berdasarkan kondisi repository per 1 Desember 2026. CMS, Security Assessment, n8n, dan behavioral testing 57 kategori **tidak** dijanjikan selesai pada tanggal demo.
 
 ---
 
-## Cara menggunakan jadwal
+## 1. Posisi aktual terhadap Daily Plan v1.0
 
-- Satu hari = maksimal satu checkpoint utama dengan hasil yang bisa diverifikasi.
-- Jangan pindah ke hari berikutnya jika acceptance criteria hari berjalan belum terpenuhi. Jika tertunda, geser pekerjaan berikutnya; jangan menumpuk perubahan besar.
-- Jika pekerjaan selesai lebih cepat, gunakan sisa waktu untuk test, review, dokumentasi, dan regression, bukan menambah scope baru.
-- Semua backup berada di folder `_OLD` eksternal.
-- Script sementara dibuat di luar repository dan diarsipkan setelah digunakan.
-- `Pass` hanya diberikan jika hasil aktual dan evidence diperiksa.
-- Setiap hari akhiri dengan update matriks requirement/test case, changelog bila perlu, dan checkpoint.
+Plan v1.0 mulai Kamis 26 November 2026 dengan 25 hari kerja. Per 1 Desember 2026:
 
-### Pembagian waktu harian (10 jam)
+| Hari plan lama | Tanggal | Deliverable | Realisasi | Variance |
+|---|---|---|---|---|
+| Hari 1 | 26 Nov | Verifikasi dokumen + audit awal | Sebagian; fokus bergeser ke Living QA Playground | **PARTIAL** |
+| Hari 2 | 27 Nov | Matriks requirement/test | Matriks bertanggal 28 Nov | **Terlambat 1 hari kerja** |
+| Hari 3 | 30 Nov | Audit navigasi/layout | Tidak dikerjakan; hari dipakai checkpoint L/M/N | **Terlambat 1 hari kerja** |
+| Hari 4 | 1 Des | Audit hero/carousel/CTA | Tidak dikerjakan; hari dipakai rebaseline dokumen | **Bergeser** |
+| Hari 9 | 8 Des | Desain CMS | U6.0 selesai 1 Des (lebih cepat), tetapi implementasi belum | **Desain selesai; implementasi bergeser** |
+
+Penyebab utama: realokasi ke pekerjaan U1–U5 (test management, execution, AI), findings, audit, dan desain U6. Tidak ada timesheet jam kerja aktual, sehingga proyeksi berbasis jam **UNKNOWN**.
+
+**Kesimpulan:** rencana lama tidak lagi menjadi acuan. Jadwal v2.0 dimulai 1 Desember 2026.
+
+---
+
+## 2. Aturan pelaksanaan
+
+1. Satu blok hari = satu checkpoint utama dengan hasil yang dapat diverifikasi.
+2. Jangan menandai `Pass` tanpa hasil aktual dan evidence.
+3. Jangan memakai mock result/evidence untuk menutupi fitur yang belum siap.
+4. Jika acceptance criteria belum terpenuhi, catat `PARTIAL`/`BLOCKED` dan geser pekerjaan berikutnya.
+5. Backup sebelum perubahan besar.
+6. Perbarui matriks requirement pada setiap checkpoint yang mengubah status.
+7. Jangan menambah scope baru untuk mengejar tanggal.
+8. Jangan commit/push tanpa instruksi eksplisit.
+9. Jangan menjalankan aksi destruktif pada target nyata.
+10. Jangan bypass CAPTCHA/Cloudflare/WAF; catat `BLOCKED`.
+
+### Pembagian waktu harian (10 jam, dapat disesuaikan)
 
 | Aktivitas | Alokasi |
 |---|---:|
-| Review checkpoint, tujuan, dan audit kondisi awal | 1 jam |
-| Implementasi / konfigurasi | 5 jam |
-| Unit & integration test | 2 jam |
-| E2E / pemeriksaan manual / evidence | 1 jam |
-| Dokumentasi, matriks, backup/status, checkpoint | 1 jam |
-| **Total** | **10 jam** |
-
-Pembagian dapat berubah mengikuti jenis pekerjaan, tetapi pengujian dan dokumentasi tidak boleh dihilangkan untuk mengejar coding.
+| Review checkpoint, tujuan, audit kondisi | 1 jam |
+| Implementasi/integrasi | 5 jam |
+| Unit/integration test | 2 jam |
+| E2E/pemeriksaan manual/evidence | 1 jam |
+| Dokumentasi, matriks, backup, checkpoint | 1 jam |
 
 ---
 
-# Rencana 25 hari kerja utama
-
-## Minggu 1 — Baseline, matriks, dan frontend Playground
-
-### Hari 1 — Kamis, 26 November 2026
-**Fokus:** verifikasi dokumen dan kondisi repository.
-
-Pekerjaan:
-1. Pastikan Master Project Roadmap dan checkpoint terbaru ada di `docs`.
-2. Periksa `git status`, `.gitignore`, allowlist Git Manager, dan struktur `local_test_site`.
-3. Audit `playground/index.html`, `assets/app.js`, `assets/styles.css`, seluruh aset, dan `playground_server.py`.
-4. Pastikan server lokal tidak sedang berjalan tanpa disengaja.
-5. Buat daftar implementasi aktual vs 56 kategori komponen; jangan menganggap tampilan statis sebagai fitur selesai.
-
-Hasil wajib:
-- Dua dokumen perencanaan terverifikasi di `docs`.
-- Laporan audit kondisi awal dan daftar file yang akan disentuh.
-- Tidak ada perubahan source code sebelum audit selesai.
-- Status Git dan file untracked tercatat.
-
-### Hari 2 — Jumat, 27 November 2026
-**Fokus:** matriks requirement dan test case frontend.
-
-Pekerjaan:
-1. Buat `docs/REQUIREMENTS_TEST_MATRIX.md` atau format tabel yang disepakati.
-2. Masukkan 56 kategori komponen dan skenario fungsional yang sudah disepakati.
-3. Tambahkan kolom requirement ID, test case ID, precondition, langkah, expected result, test level, actual result, status, evidence, bug ID, severity.
-4. Tandai status berdasarkan bukti yang sudah ada; carousel saja yang memiliki 8 pemeriksaan manual yang dilaporkan lulus.
-5. Tentukan urutan kelompok komponen dan dependency.
-
-Hasil wajib:
-- Matriks awal tersedia dan tidak mengklaim fitur belum diuji sebagai Pass.
-- Daftar prioritas frontend untuk implementasi berikutnya.
-
-### Hari 3 — Senin, 30 November 2026
-**Fokus:** audit dan penyelesaian kelompok komponen navigasi/layout.
-
-Pekerjaan:
-1. Audit header, logo, hamburger, expandable sidebar, overlay navigation, bottom navigation, footer, go-to-top.
-2. Periksa responsive header/sidebar/bottom navigation.
-3. Implementasikan gap yang memang termasuk requirement dan belum ada.
-4. Uji navigasi, active state, expand/collapse, keyboard, overflow, dan viewport.
-
-Hasil wajib:
-- Test case komponen navigasi/layout diperbarui dengan actual result.
-- Evidence untuk kasus yang diuji.
-- Tidak ada regresi pada hero carousel dan tema.
-
-### Hari 4 — Selasa, 1 Desember 2026
-**Fokus:** kelompok hero, carousel, CTA, event, winner table, highlights.
-
-Pekerjaan:
-1. Audit hero banner, image carousel/slider, indicators, CTA, What's On, event card, winner table, horizontal carousel, highlights, category card.
-2. Uji next/previous/indicator/swipe/drag/keyboard pada carousel yang relevan.
-3. Uji horizontal scrolling dan tabel pada viewport kecil.
-4. Perbaiki hanya gap yang masuk scope.
-
-Hasil wajib:
-- Test case kelompok konten/hero memiliki hasil aktual.
-- Carousel yang sudah lulus tetap lulus regression.
-
-### Hari 5 — Rabu, 2 Desember 2026
-**Fokus:** kelompok diskusi dan komentar.
-
-Pekerjaan:
-1. Audit latest discussions, discussion card, comment input/thread, nested comments, like button, comment/view counter.
-2. Uji reply dan nested reply, validasi input, like state, counter, scroll container.
-3. Pastikan state UI tidak sekadar dekorasi bila requirement meminta interaksi.
-4. Tambahkan unit/integration test yang layak untuk logic komponen.
-
-Hasil wajib:
-- Alur komentar/like yang masuk scope bekerja dan dibuktikan.
-- Matriks diperbarui; bug yang belum selesai tercatat.
-
-## Minggu 2 — Frontend lanjutan dan desain CMS
-
-### Hari 6 — Kamis, 3 Desember 2026
-**Fokus:** kelompok reels, video, gallery, masonry, infinite scroll.
-
-Pekerjaan:
-1. Audit reels section/video card/play button/gallery/masonry/infinite scroll.
-2. Uji loading, empty state, akhir daftar, viewer, scroll, dan tata letak.
-3. Pastikan aset lokal; tidak menambahkan aset eksternal.
-4. Uji error/asset hilang secara terkendali bila skenario masuk matriks.
-
-Hasil wajib:
-- Alur gallery dan konten media dapat diuji.
-- Infinite scroll memiliki perilaku loading/end yang jelas jika termasuk implementasi.
-
-### Hari 7 — Jumat, 4 Desember 2026
-**Fokus:** kelompok interaksi umum, konten, dan responsive.
-
-Pekerjaan:
-1. Audit hover, tooltip, expand/collapse, scrollable containers, modal/popup, floating button, loading indicator.
-2. Audit category label, article card, thumbnail, content grid, pagination, load more, image viewer.
-3. Uji keyboard, Escape, overlay, focus, tooltip placement, pagination/load more.
-4. Audit responsive grid/card/table/carousel/gallery.
-
-Hasil wajib:
-- Test case komponen umum dan responsive diperbarui.
-- Daftar defect frontend yang tersisa diprioritaskan.
-
-### Hari 8 — Senin, 7 Desember 2026
-**Fokus:** frontend regression dan penyelesaian defect prioritas.
-
-Pekerjaan:
-1. Jalankan seluruh test frontend yang sudah tersedia.
-2. Jalankan pemeriksaan manual desktop/tablet/mobile dan tema gelap/terang.
-3. Perbaiki defect blocker/major yang ditemukan.
-4. Tambahkan test otomatis untuk logic yang stabil.
-5. Review seluruh 56 kategori: implemented, partial, not implemented, atau out of scope (dengan alasan).
-
-Hasil wajib:
-- Frontend baseline dan daftar gap terukur.
-- Tidak menyatakan seluruh frontend selesai jika masih ada requirement yang belum terpenuhi.
-
-### Hari 9 — Selasa, 8 Desember 2026
-**Fokus:** audit arsitektur CMS dan keputusan desain.
-
-Pekerjaan:
-1. Audit server Playground dan struktur Python yang ada.
-2. Audit dependensi dan modul AI QA Assistant yang dapat digunakan kembali.
-3. Tentukan model data CMS, route, autentikasi, penyimpanan media, dan hubungan konten ke frontend.
-4. Evaluasi Python + SQLite sebagai opsi ringan; jangan menambah framework sebelum alasan dan dampaknya jelas.
-5. Tentukan lokasi data CMS lokal dan mekanisme seed/reset yang tidak menyentuh data klien.
-
-Hasil wajib:
-- Dokumen desain CMS ringkas dan keputusan arsitektur beserta alasannya.
-- Daftar file/dependensi yang akan berubah.
-- Backup plan sebelum implementasi.
-
-### Hari 10 — Rabu, 9 Desember 2026
-**Fokus:** fondasi CMS, database, konfigurasi, dan autentikasi.
-
-Pekerjaan:
-1. Implementasikan struktur backend/database sesuai desain yang disetujui.
-2. Buat schema/migrasi atau inisialisasi database yang dapat diulang dengan aman.
-3. Implementasikan login/logout dan session.
-4. Password harus di-hash; jangan log kredensial.
-5. Terapkan proteksi route dan otorisasi di sisi server.
-6. Tambahkan unit dan integration test dasar.
-
-Hasil wajib:
-- Database dapat dibuat/diinisialisasi ulang sesuai prosedur.
-- Login valid/invalid, logout, proteksi route, dan session diuji.
-- Server hanya bind `127.0.0.1`.
-
-## Minggu 3 — CMS fungsional
-
-### Hari 11 — Kamis, 10 Desember 2026
-**Fokus:** CMS dashboard dan artikel.
-
-Pekerjaan:
-1. Dashboard memakai data database aktual.
-2. Implementasikan artikel create/read/update/delete.
-3. Implementasikan draft/publish dan validasi input.
-4. Pastikan data tetap ada setelah server restart.
-5. Tambahkan unit/integration test.
-
-Hasil wajib:
-- CRUD artikel dan status publikasi lulus test yang disepakati.
-- Dashboard menangani data kosong dan error.
-
-### Hari 12 — Jumat, 11 Desember 2026
-**Fokus:** event, komentar, dan moderasi.
-
-Pekerjaan:
-1. Implementasikan CRUD event dan validasi tanggal/status.
-2. Implementasikan daftar komentar, moderasi, balasan/status sesuai scope.
-3. Pastikan input divalidasi di server.
-4. Uji role yang diizinkan dan ditolak.
-5. Tambahkan integration test.
-
-Hasil wajib:
-- Event dan komentar dapat dikelola dari CMS.
-- Perubahan status tercermin di data dan UI.
-
-### Hari 13 — Senin, 14 Desember 2026
-**Fokus:** media, galeri, upload aman.
-
-Pekerjaan:
-1. Implementasikan upload media ke lokasi data yang ditentukan.
-2. Batasi tipe dan ukuran file.
-3. Cegah path traversal, overwrite file arbitrer, dan nama file berbahaya.
-4. Implementasikan preview dan penanganan file invalid.
-5. Tambahkan test untuk upload valid/invalid.
-
-Hasil wajib:
-- Upload yang valid berhasil.
-- File invalid ditolak dengan aman.
-- File disimpan di lokasi yang tidak tercampur dengan source repository.
-
-### Hari 14 — Selasa, 15 Desember 2026
-**Fokus:** pengguna, role, pengaturan, pencarian, pagination.
-
-Pekerjaan:
-1. Implementasikan role minimal admin/editor.
-2. Verifikasi otorisasi di server untuk setiap aksi penting.
-3. Implementasikan pengaturan yang tersimpan.
-4. Implementasikan search/filter/pagination sesuai scope.
-5. Uji empty state, batas input, akses ditolak, dan data invalid.
-
-Hasil wajib:
-- Role dan permission diuji.
-- Search/filter/pagination memberikan hasil konsisten.
-
-### Hari 15 — Rabu, 16 Desember 2026
-**Fokus:** integrasi CMS dengan frontend dan CMS E2E.
-
-Pekerjaan:
-1. Hubungkan konten publish dari CMS ke frontend lokal.
-2. Uji draft tidak tampil sebagai konten publik.
-3. Uji edit/publish/unpublish dan konsistensi data.
-4. Siapkan seed/reset dataset.
-5. Buat E2E alur login → edit artikel → publish → lihat frontend.
-6. Buat E2E alur akses ditolak untuk role yang tidak berwenang.
-
-Hasil wajib:
-- Alur CMS ke frontend dapat diulang.
-- Dataset dapat di-reset tanpa menyentuh data klien.
-- CMS memiliki unit/integration/E2E test dasar.
-
-## Minggu 4 — Ground truth dan integrasi scanner
-
-### Hari 16 — Kamis, 17 Desember 2026
-**Fokus:** Ground Truth design dan baseline sehat.
-
-Pekerjaan:
-1. Tentukan katalog bug, ID, severity, lokasi, langkah reproduksi, expected result.
-2. Buat dataset baseline tanpa bug.
-3. Buat mekanisme seed/reset terkontrol.
-4. Pisahkan ground truth dari data yang terlihat oleh scanner.
-5. Tentukan format evaluasi temuan dan evidence.
-
-Hasil wajib:
-- Ground truth versi awal terdokumentasi.
-- Baseline sehat dapat di-reset dan diverifikasi.
-
-### Hari 17 — Jumat, 18 Desember 2026
-**Fokus:** seeded bug frontend dan CMS.
-
-Pekerjaan:
-1. Tambahkan skenario frontend: broken image/link, accessible name/label, dan validasi/interaksi sesuai scope.
-2. Tambahkan skenario CMS: role/access, validasi, publikasi, dan upload invalid sesuai scope.
-3. Pastikan bug hanya berada pada Playground lokal.
-4. Verifikasi setiap seeded bug benar-benar ada dan dapat direproduksi.
-5. Pastikan reset mengembalikan baseline sehat.
-
-Hasil wajib:
-- Seeded bug memiliki bukti aktual.
-- Ground truth tidak mencemari source data produksi/klien.
-
-### Hari 18 — Senin, 21 Desember 2026
-**Fokus:** audit scanner dan rancangan integrasi frontend/CMS.
-
-Pekerjaan:
-1. Audit scanner, config, request guard, rate limit, 403 stop, authorization, evidence, report.
-2. Identifikasi alur autentikasi CMS yang sah dan aman untuk scanner.
-3. Tentukan batas origin, session, dan halaman yang boleh dipindai.
-4. Reuse modul yang tersedia; jangan membuat ulang progress/logging/evidence/security.
-5. Buat integration test plan.
-
-Hasil wajib:
-- Desain integrasi scanner disetujui sebelum perubahan kode.
-- Tidak ada asumsi API modul tanpa inspeksi source/test.
-
-### Hari 19 — Selasa, 22 Desember 2026
-**Fokus:** integrasi scanner ke frontend Playground.
-
-Pekerjaan:
-1. Konfigurasikan MyDreamZone frontend sebagai target lokal.
-2. Jalankan page inspection dan kemampuan scanner yang sudah ada.
-3. Uji navigasi internal sesuai batas request.
-4. Uji evidence dan laporan.
-5. Uji request guard, redirect, rate limit, dan 403 threshold.
-
-Hasil wajib:
-- Scanner dapat menguji frontend lokal dengan evidence aktual.
-- Kebijakan keamanan tetap berlaku.
-
-### Hari 20 — Rabu, 23 Desember 2026
-**Fokus:** integrasi scanner CMS authenticated.
-
-Pekerjaan:
-1. Implementasikan alur autentikasi scanner menggunakan akun uji lokal yang sah.
-2. Jangan menulis password/token/cookie ke log, report, atau checkpoint.
-3. Uji halaman CMS yang diizinkan.
-4. Uji session expired, akses ditolak, logout, dan 403 threshold.
-5. Pastikan evidence terhubung ke project yang benar.
-
-Hasil wajib:
-- Scanner mengakses hanya halaman CMS yang diizinkan.
-- Session dan kredensial ditangani secara aman.
-- Akses yang ditolak dilaporkan secara benar.
-
-## Minggu 5 — Kemampuan scanner, regression, installer, release
-
-### Hari 21 — Kamis, 24 Desember 2026
-**Fokus:** scanner capability gap dan ground truth evaluation.
-
-Pekerjaan:
-1. Uji broken links/images.
-2. Uji responsive/theme inspection yang tersedia atau implementasikan gap prioritas.
-3. Evaluasi temuan scanner terhadap ground truth.
-4. Hitung true positive, false positive, false negative; precision/recall jika sampel memadai.
-5. Catat batasan dan temuan yang belum dapat dideteksi.
-
-Hasil wajib:
-- Laporan evaluasi scanner dengan data aktual.
-- Tidak mengklaim akurasi tanpa dataset dan perhitungan.
-
-### Hari 22 — Senin, 28 Desember 2026
-**Fokus:** functional interaction testing dan visual regression scope.
-
-Pekerjaan:
-1. Audit apakah interaksi aman dapat diuji otomatis.
-2. Implementasikan skenario interaksi yang sudah disepakati dan tidak destruktif.
-3. Evaluasi visual regression baseline dan threshold bila masuk scope.
-4. Uji false alarm antar-viewport/theme.
-5. Tambahkan regression test untuk bug yang sudah diperbaiki.
-
-Hasil wajib:
-- Status tiap kemampuan scanner jelas: Pass/Partial/Not implemented.
-- Tidak ada aksi destruktif tanpa izin eksplisit.
-
-### Hari 23 — Selasa, 29 Desember 2026
-**Fokus:** regression automation dan installer integration.
-
-Pekerjaan:
-1. Kelompokkan unit, integration, E2E, security, regression tests.
-2. Buat entry point/perintah regression terdokumentasi.
-3. Pastikan test stabil dijalankan otomatis.
-4. Integrasikan Playground/CMS/assets ke installer.
-5. Pastikan server tidak auto-run dan hanya bind localhost.
-6. Pastikan DataRoot tetap eksternal.
-
-Hasil wajib:
-- Perintah regression terdokumentasi dan hasilnya dapat diulang.
-- Installer memuat komponen yang disetujui tanpa membawa data runtime/secret.
-
-### Hari 24 — Rabu, 30 Desember 2026
-**Fokus:** dokumentasi, fresh clone, portability, backup/restore.
-
-Pekerjaan:
-1. Perbarui installation/setup guide, user guide, troubleshooting, changelog.
-2. Uji fresh clone pada folder terpisah.
-3. Buat environment baru; jangan menyalin venv.
-4. Jalankan installer dan regression.
-5. Uji backup/restore data sesuai kemampuan aplikasi yang tersedia.
-6. Verifikasi tidak ada kehilangan data, log, evidence, laporan, atau proyek.
-
-Hasil wajib:
-- Fresh clone berhasil atau kegagalan terdokumentasi dengan diagnosis.
-- Dokumentasi sesuai perilaku aktual.
-
-### Hari 25 — Kamis, 31 Desember 2026
-**Fokus:** final release gate dan keputusan Go/No-Go.
-
-Pekerjaan:
-1. Jalankan full unit test.
-2. Jalankan full integration test.
-3. Jalankan E2E frontend dan CMS.
-4. Jalankan regression suite.
-5. Periksa security: localhost binding, request guard, 403 stop, auth, isolasi data, secret logging.
-6. Periksa Git diff/staged list.
-7. Periksa semua requirement dan evidence.
-8. Catat known issues dan keputusan Go/No-Go.
-9. Buat checkpoint akhir dan backup.
-
-Hasil wajib:
+## 3. Jadwal 1 Desember 2026 – 8 Januari 2027
+
+### D0 — Selasa, 1 Desember 2026 — Rebaseline dokumen (checkpoint ini)
+
+**Fokus:** menetapkan roadmap v2.0, daily plan v2.0, matriks v0.2, dan checkpoint.
+
+**Pekerjaan:**
+1. Periksa kondisi repository dan status Git.
+2. Periksa dokumen roadmap, daily plan, matriks, release checklist, U1–U6, checkpoint.
+3. Buat backup dokumen yang diubah.
+4. Perbarui dokumen target.
+5. Validasi konsistensi dan hash.
+
+**Output:** Master Roadmap v2.0, Daily Work Plan v2.0, Requirements Test Matrix v0.2, Release Readiness Checklist yang diselaraskan, checkpoint rebaseline.
+
+**Acceptance criteria:** seluruh dokumen target diperbarui; tidak ada source/test/config/DataRoot berubah; backup tersedia; tidak ada klaim tanpa bukti.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2026-12-01_ROADMAP_REBASELINE.md`.
+
+---
+
+### D1 — Rabu, 2 Desember 2026 — Integrasi demo 1
+
+**Fokus:** discovery → skenario → review → eksekusi.
+
+**Pekerjaan:**
+1. Siapkan satu project demo dengan target Playground lokal yang diizinkan.
+2. Jalankan website discovery dan catat halaman/komponen aktual.
+3. Hubungkan hasil discovery ke rule-based scenario generator.
+4. Jalankan AI scenario generator (opsional) dan pastikan status draft/review.
+5. Tinjau skenario; tandai yang disetujui/ditolak.
+6. Buat Test Run dari skenario yang didukung.
+7. Jalankan execution engine dan catat status aktual.
+8. Verifikasi evidence terdaftar dan hash valid.
+
+**Output:** satu alur discovery → skenario → review → execution yang dapat diulang, dengan hasil dan evidence aktual.
+
+**Acceptance criteria:**
+- Tidak ada skenario yang dijalankan tanpa review.
+- Skenario yang tidak didukung berstatus `Not Run`/`Blocked`, bukan `Pass`.
+- Evidence terverifikasi.
+- Tidak ada data sensitif pada log/evidence.
+
+**Risiko:** integrasi scenario→execution belum pernah diuji end-to-end; siapkan waktu perbaikan.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2026-12-02_DEMO_INTEGRATION_1.md`.
+
+---
+
+### D2 — Kamis, 3 Desember 2026 — Integrasi demo 2
+
+**Fokus:** hasil eksekusi → Website UAT; discovery → Website User Guide; traceability.
+
+**Pekerjaan:**
+1. Hubungkan Test Run result ke UAT draft: actual result, status, evidence.
+2. Lengkapi bagian UAT sesuai struktur `Sample-UAT.docx`.
+3. Hasilkan Website User Guide dari halaman/navigasi/fitur yang diamati.
+4. Tambahkan referensi evidence yang sudah diverifikasi.
+5. Uji traceability: dokumen → test case → execution → evidence.
+6. Pastikan dokumen tidak memuat hasil yang belum dijalankan.
+
+**Output:** draft Website UAT dan Website User Guide berbasis data aktual.
+
+**Acceptance criteria:**
+- UAT memuat status aktual, bukan template kosong untuk item yang sudah diuji.
+- User Guide hanya memuat fitur yang diamati.
+- Evidence yang disertakan lolos verifikasi.
+- Tidak ada instruksi untuk fitur yang tidak ditemukan.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2026-12-03_DEMO_INTEGRATION_2.md`.
+
+---
+
+### D3 — Jumat, 4 Desember 2026 — Demo dan Go/No-Go
+
+**Fokus:** acceptance run, render DOCX, demo, keputusan.
+
+**Pekerjaan:**
+1. Jalankan alur demo dari awal pada project bersih.
+2. Hasilkan Website UAT dan Website User Guide.
+3. Render DOCX dari versi konten yang disetujui.
+4. Periksa acceptance criteria demo (Roadmap Bagian 5.6).
+5. Catat known issues dan keputusan Go/No-Go.
+6. Sisa waktu: perbaikan kecil yang tidak berisiko.
+
+**Output:** dua dokumen demo, bukti eksekusi, checklist acceptance, keputusan Go/No-Go.
+
+**Acceptance criteria demo:** seluruh 10 item Roadmap §5.6 terpenuhi. Jika tidak, hasilnya `PARTIAL`, bukan PASS.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2026-12-04_WEBSITE_DEMO.md`.
+
+---
+
+### D4 — Senin, 7 Desember 2026 — Stabilisasi pasca-demo
+
+**Fokus:** perbaikan defect demo dan regression.
+
+**Pekerjaan:**
+1. Perbaiki defect blocker/major dari demo.
+2. Jalankan test relevan.
+3. Perbarui matriks requirement.
+4. Catat pelajaran dan risiko untuk CMS.
+
+**Output:** baseline demo stabil; daftar defect tersisa.
+
+**Acceptance criteria:** tidak ada regresi pada alur demo; defect tersisa tercatat.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2026-12-07_DEMO_STABILIZATION.md`.
+
+---
+
+### D5 — Selasa 8 s/d Jumat 11 Desember 2026 — U6.1 Fondasi CMS
+
+**Fokus:** server, config, SQLite, migrasi, seed, auth/session, security headers, role dasar, proteksi route, dashboard read-only, unit test.
+
+**Output:** CMS lokal yang dapat dijalankan manual di `127.0.0.1:8001`, login/logout, session, route protection, seed interaktif.
+
+**Acceptance criteria:**
+- Login valid/invalid, logout, session expiry diuji.
+- Route tanpa izin ditolak di server.
+- Password di-hash (PBKDF2), tidak pernah dicetak.
+- Seed non-interaktif gagal tertutup.
+- Data di `%AI_QA_DATA_DIR%/playground_cms`.
+- Unit test dasar lulus.
+
+**Dependensi:** D1, D6, D7 (sudah final); D8/D9 belum menghambat U6.1.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2026-12-11_U6_1.md`.
+
+---
+
+### D6 — Senin 14 s/d Rabu 16 Desember 2026 — U6.2 RBAC
+
+**Fokus:** users/roles/permissions CRUD, matrix permission, settings, audit log read-only.
+
+**Acceptance criteria:** matrix role teruji; route denial teruji; admin terakhir terlindungi; audit log tidak dapat diubah dari UI.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2026-12-16_U6_2.md`.
+
+---
+
+### D7 — Kamis 17 s/d Senin 21 Desember 2026 — U6.3 Page, banner, media
+
+**Fokus:** page management (SEO, konten ID/EN), banner, media library.
+
+**Acceptance criteria:** CRUD + validasi + upload aman + pagination + konfirmasi hapus; SVG ditolak; path traversal dicegah; file disimpan di DataRoot.
+
+**Dependensi:** D8 (bilingual), D9 (validasi gambar) harus diputuskan sebelum form final.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2026-12-21_U6_3.md`.
+
+---
+
+### D8 — Selasa 22 s/d Kamis 24 Desember 2026 — U6.4 Artikel, kategori, menu, Public API, integrasi frontend
+
+**Fokus:** articles/categories, menus, Public JSON API (D2), integrasi frontend minimal + fallback (D3).
+
+**Acceptance criteria:** konten published tampil di frontend; draft tidak; CORS exact-origin; fallback statis bekerja; 7 endpoint GET-only sesuai D2.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2026-12-24_U6_4.md`.
+
+---
+
+### D9 — Senin 28 s/d Selasa 29 Desember 2026 — U6.5 CMS test suite, seed/reset, User Guide CMS awal
+
+**Fokus:** unit/integration/E2E CMS, reset dataset, kerangka User Guide CMS.
+
+**Acceptance criteria:** suite CMS lulus; reset tidak menyentuh data klien; User Guide CMS awal hanya memuat fitur yang terverifikasi.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2026-12-29_U6_5.md`.
+
+---
+
+### D10 — Rabu 30 s/d Kamis 31 Desember 2026 — U6.6 Integrasi scanner (bagian 1)
+
+**Fokus:** `cms_session`, multi-origin guard/authorization, scope `cms_authenticate` + `cms_read`, awal `cms_inspection`.
+
+**Acceptance criteria sementara:** session aman; tidak ada `cms_mutation`; guard tetap berlaku; belum ada klaim CMS inspection selesai.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2026-12-31_U6_6_PART1.md`.
+
+---
+
+### D11 — Senin 4 s/d Rabu 6 Januari 2027 — U6.6 lanjutan + U6.7 hardening
+
+**Fokus:** selesaikan `cms_inspection`, report `cms_exploration`, security test, session expiry, access restricted, full regression.
+
+**Acceptance criteria:** CMS inspection hanya pada halaman diizinkan; evidence/report terhubung; baseline regression tidak turun; acceptance U6 terpenuhi.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2027-01-06_U6_7.md`.
+
+---
+
+### D12 — Kamis 7 s/d Jumat 8 Januari 2027 — Buffer CMS
+
+**Fokus:** perbaikan blocker/major, retest, stabilisasi.
+
+**Aturan:** buffer bukan scope baru. Jika tidak diperlukan, gunakan untuk regression dan dokumentasi.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2027-01-08_CMS_BUFFER.md`.
+
+---
+
+## 4. Jadwal 11 Januari – 5 Februari 2027
+
+### D13 — Senin 11 s/d Jumat 15 Januari 2027 — CMS UAT + CMS User Guide
+
+**Fokus:** integrasi hasil CMS scanning/test run ke CMS UAT dan CMS User Guide.
+
+**Acceptance criteria:**
+- CMS UAT mengikuti `Sample-UAT.docx`, memuat menu/role/CRUD yang benar-benar terverifikasi.
+- CMS User Guide mengikuti `Sample-User_Guide_CMS.docx`, memuat login/dashboard/menu/field/tombol yang diamati.
+- CRUD hanya ditulis jika benar-benar diuji.
+- Evidence terverifikasi dan traceability tersedia.
+- Tidak ada klaim untuk fitur yang tidak ditemukan.
+
+**Prasyarat:** U6.6/U6.7 selesai dan data CMS test run tersedia. Jika belum, blok ini digeser; jangan membuat dokumen fiktif.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2027-01-15_CMS_DOCUMENTS.md`.
+
+---
+
+### D14 — Senin 18 s/d Jumat 22 Januari 2027 — Catalog coverage + browser session
+
+**Fokus:**
+1. Lengkapi status discovery/behavioral untuk 57 kategori berdasarkan pengujian aktual.
+2. Implementasikan persistent browser profile, manual session, authorized session reuse.
+3. Uji isolasi profile per project dan larangan secret di log/evidence.
+4. Uji skenario `BLOCKED` saat challenge.
+
+**Acceptance criteria:**
+- Tidak ada klaim 57 behavioral pass tanpa bukti per komponen.
+- Profile tersimpan di DataRoot, tidak masuk Git.
+- Tidak ada bypass CAPTCHA/Cloudflare/WAF/stealth/proxy rotation.
+- `functional_scan` dan `security_assessment` terpisah.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2027-01-22_CATALOG_SESSION.md`.
+
+---
+
+### D15 — Senin 25 s/d Jumat 29 Januari 2027 — Release validation + portability
+
+**Fokus:** full suite, fresh clone, installer Playground/CMS, backup/restore, localhost binding, DataRoot separation, security checks, Go/No-Go.
+
+**Acceptance criteria:**
+- Full unit/integration/E2E tercatat.
+- Fresh clone/folder bersih berhasil atau gagal terdokumentasi.
+- Backup/restore tidak kehilangan data.
+- Hanya bind localhost.
+- Tidak ada secret pada artefak.
 - Release checklist terisi dengan bukti.
-- Tidak ada blocker/critical issue yang belum ditangani atau diterima secara eksplisit.
-- Jika belum memenuhi, gunakan buffer; jangan memaksakan status selesai.
+
+**Checkpoint:** `AI_QA_Assistant_CHECKPOINT_2027-01-29_RELEASE_VALIDATION.md`.
 
 ---
 
-# Buffer / contingency — 5 hari kerja
+### Buffer — Senin 1 s/d Jumat 5 Februari 2027
 
-Hari buffer bukan scope tambahan. Gunakan hanya untuk menyelesaikan hambatan, perbaikan regression, atau pekerjaan yang bergeser.
+Hanya untuk:
+- perbaikan blocker/major;
+- regression flaky;
+- pengulangan fresh clone/installer;
+- final audit dan dokumentasi.
 
-| Hari | Tanggal | Penggunaan |
+Bukan untuk fitur baru.
+
+---
+
+## 5. Setelah rilis core (opsional, tidak dijanjikan)
+
+| Pekerjaan | Prasyarat | Status |
 |---|---|---|
-| B1 | Senin, 4 Januari 2027 | Perbaikan blocker/major yang tertunda |
-| B2 | Selasa, 5 Januari 2027 | Perbaikan integrasi CMS/scanner dan retest |
-| B3 | Rabu, 6 Januari 2027 | Perbaikan E2E/regression flaky dan retest |
-| B4 | Kamis, 7 Januari 2027 | Fresh clone/installer/backup-restore ulang |
-| B5 | Jumat, 8 Januari 2027 | Final audit, dokumentasi, checkpoint, Go/No-Go |
-
-Jika seluruh pekerjaan selesai sebelum buffer, gunakan waktu tersisa untuk review dan stabilisasi. Jangan otomatis menambahkan fitur baru.
+| Security Assessment (scope terpisah) | Core + CMS stabil; otorisasi teruji | Opsional |
+| n8n integration (N0–N8) | API/auth/audit/boundary stabil | Opsional |
+| Git Manager UI | Release core selesai | Tertunda |
+| U6.8 CMS mutation | Persetujuan eksplisit; non-produksi | Opsional |
 
 ---
 
-## Batasan harian wajib
+## 6. Dependensi utama
 
-Satu hari dianggap selesai jika:
-1. Deliverable hari tersebut tersedia.
-2. Acceptance criteria hari tersebut diperiksa.
-3. Test yang relevan dijalankan dan hasil aktual dicatat.
+| Pekerjaan | Dependensi |
+|---|---|
+| Demo Website | U1–U5 modules; discovery; report/evidence; document generator |
+| UAT Website | Test Run result + evidence terverifikasi |
+| Website User Guide | Discovery + observasi navigasi/fitur |
+| U6.1 | D1, D6, D7 |
+| U6.3 | D8, D9 |
+| U6.4 | U6.2, U6.3, D2, D3 |
+| U6.6 | U6.5, D10, D11 |
+| CMS UAT/Guide | U6.6/U6.7 + CMS test data |
+| Browser session | Core stabil; kebijakan keamanan disetujui |
+| Release | Seluruh milestone + fresh clone |
+
+---
+
+## 7. Risiko jadwal
+
+| Risiko | Pemicu | Respons |
+|---|---|---|
+| Integrasi demo melebihi 2 hari | UAT generator butuh perubahan besar | Kurangi scope demo ke alur inti; laporkan PARTIAL |
+| AI review belum siap | UI review belum terhubung | Gunakan rule-based + review manual; AI opsional |
+| CMS U6.1 melebihi 4 hari | Schema/auth lebih kompleks | Gunakan buffer 7–8 Jan; jangan potong test |
+| D8/D9 belum diputuskan | Menghambat U6.3 | Selesaikan sebelum 17 Des |
+| CMS inspection melebihi estimasi | Multi-origin/session rumit | Geser dokumen CMS; jangan klaim selesai |
+| Browser session berisiko secret | Profil menyimpan cookie | Isolasi DataRoot, audit log, test |
+| WAF/CAPTCHA pada target | Scan terhenti | Catat BLOCKED; jangan bypass |
+| Waktu habis | Banyak milestone bergeser | Gunakan buffer; kurangi scope opsional, bukan verifikasi |
+
+---
+
+## 8. Status dan definisi selesai
+
+- **Belum dimulai:** belum ada pekerjaan.
+- **Berjalan:** sedang dikerjakan.
+- **Selesai:** deliverable + acceptance criteria + test/evidence terverifikasi.
+- **PARTIAL:** deliverable ada, sebagian acceptance belum terpenuhi.
+- **BLOCKED:** tidak dapat dilanjutkan karena dependensi/akses.
+- **Tertunda:** sengaja digeser.
+
+Satu blok dianggap selesai hanya jika:
+1. Deliverable tersedia.
+2. Acceptance criteria diperiksa.
+3. Test relevan dijalankan dan hasil aktual dicatat.
 4. Evidence tersedia untuk klaim yang membutuhkan bukti.
-5. Matriks requirement diperbarui.
-6. Tidak ada perubahan tak terencana yang belum dicatat.
-7. Checkpoint harian mencatat pekerjaan selesai, belum selesai, risiko, dan langkah berikutnya.
+5. Matriks diperbarui.
+6. Checkpoint mencatat selesai/belum/risiko/next.
 
-Jika tidak selesai:
-- Catat apa yang belum selesai dan penyebabnya.
-- Jangan tandai Pass.
-- Geser milestone berikutnya berdasarkan dependency.
-- Gunakan buffer sebelum mengurangi test atau acceptance criteria.
+---
 
-## Status jadwal
+## 9. Catatan scope
 
-- **Belum dimulai:** seluruh tanggal merupakan rencana.
-- **Berjalan:** pekerjaan hari tersebut sedang dilakukan.
-- **Selesai:** seluruh deliverable dan acceptance criteria diverifikasi.
-- **Tertunda:** ada hambatan; alasan dan dampak tanggal dicatat.
+- Jadwal ini mengikuti Roadmap v2.0.
+- Empat dokumen output adalah requirement wajib, tetapi CMS UAT/Guide bergantung pada CMS.
+- Security Assessment dan n8n tidak menjadi syarat demo/rilis core.
+- 57 kategori tidak dijanjikan lulus behavioral testing secara menyeluruh.
+- Git Manager UI tetap tertunda.
+- Tidak ada fitur baru di luar roadmap tanpa persetujuan.
 
-## Catatan scope
+---
 
-Jadwal ini mengikuti Master Project Roadmap & Acceptance Criteria versi 1.0. Git Manager UI tetap ditunda. Tidak ada fitur baru yang ditambahkan di luar scope yang disetujui. Jika audit menemukan kebutuhan perubahan arsitektur atau scope, dokumentasikan dampak waktu dan minta persetujuan sebelum mengubah rencana.
+## 10. Riwayat versi
+
+| Versi | Tanggal | Perubahan |
+|---|---|---|
+| 1.0 | 2026-11-25 | Jadwal 25 hari kerja, target 31 Desember 2026, buffer 8 Januari 2027 |
+| 2.0 | 2026-12-01 | Rebaseline: demo Website 4 Desember, CMS U6.1–U6.7 setelah demo, dokumen CMS, catalog/session, release, buffer 1–5 Februari 2027 |
+
+Dokumen v1.0 utuh tersimpan di `backups/before_roadmap_rebaseline_20261201_114600/`.

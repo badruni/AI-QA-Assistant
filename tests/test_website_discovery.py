@@ -1,14 +1,19 @@
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from modules.frontend_scanner import ScannerConfig
-from modules.website_discovery import discover_website, _classify_page
+from modules.website_discovery import discover_website, _classify_page, _normalize_internal_url
 from core.result_status import ResultStatus
 from core.progress_tracking import ProgressReporter
+from core.playwright_request_guard import PlaywrightRequestGuard
+from core.request_safety import RequestSafetyController
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 
 class TestWebsiteDiscovery(unittest.TestCase):
@@ -201,6 +206,116 @@ class TestPageClassification(unittest.TestCase):
             _classify_page("https://example.com/catalog", {"card_candidates": 2}),
             "listing",
         )
+
+
+class TestNormalizeInternalUrl(unittest.TestCase):
+    def setUp(self):
+        self.controller = RequestSafetyController(
+            max_requests_per_minute=10, stop_after_consecutive_403=3
+        )
+        self.guard = PlaywrightRequestGuard(self.controller, "https://example.com/")
+
+    def test_trailing_slash_normalized(self):
+        self.assertEqual(
+            _normalize_internal_url("/page/", "https://example.com/", self.guard),
+            "https://example.com/page",
+        )
+        self.assertEqual(
+            _normalize_internal_url("/page", "https://example.com/", self.guard),
+            "https://example.com/page",
+        )
+
+    def test_root_preserved(self):
+        self.assertEqual(
+            _normalize_internal_url("/", "https://example.com/", self.guard),
+            "https://example.com/",
+        )
+
+    def test_query_retained(self):
+        self.assertEqual(
+            _normalize_internal_url("/page?a=1", "https://example.com/", self.guard),
+            "https://example.com/page?a=1",
+        )
+
+    def test_query_order_normalized(self):
+        # URL construction preserves query order as given; normalization only
+        # drops trailing slash and fragment. Different order stays distinct.
+        a = _normalize_internal_url("/page?a=1&b=2", "https://example.com/", self.guard)
+        b = _normalize_internal_url("/page?b=2&a=1", "https://example.com/", self.guard)
+        self.assertNotEqual(a, b)
+
+    def test_different_query_distinct(self):
+        a = _normalize_internal_url("/page?a=1", "https://example.com/", self.guard)
+        b = _normalize_internal_url("/page?a=2", "https://example.com/", self.guard)
+        self.assertNotEqual(a, b)
+
+    def test_external_rejected(self):
+        self.assertIsNone(
+            _normalize_internal_url("https://example.invalid/x", "https://example.com/", self.guard)
+        )
+
+    def test_fragment_dropped(self):
+        self.assertEqual(
+            _normalize_internal_url("/page#frag", "https://example.com/", self.guard),
+            "https://example.com/page",
+        )
+
+
+class TestWebsiteDiscoveryCleanup(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.project_dir = Path(self.temp.name)
+        self.config = ScannerConfig(
+            project_id="WD_CLEANUP",
+            project_name="WD Cleanup",
+            base_url="http://127.0.0.1:8123/",
+            project_dir=self.project_dir,
+            check_images=False,
+            check_links=False,
+            max_requests_per_minute=10,
+            stop_after_consecutive_403=3,
+        )
+        self.project_dir.mkdir(parents=True, exist_ok=True)
+        (self.project_dir / "evidence" / "screenshots").mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _setup_mock(self, sp, goto_side_effect=None, goto_return=None):
+        browser = sp.return_value.__enter__.return_value.chromium.launch.return_value
+        context = browser.new_context.return_value
+        page = context.new_page.return_value
+        if goto_side_effect is not None:
+            page.goto.side_effect = goto_side_effect
+        else:
+            page.goto.return_value = goto_return
+        page.title.return_value = "T"
+        page.locator.return_value.inner_text.return_value = "body"
+        page.locator.return_value.evaluate_all.return_value = []
+        page.evaluate.return_value = {}
+        return browser, context, page
+
+    def test_cleanup_on_success(self):
+        with patch("modules.website_discovery.sync_playwright") as sp:
+            browser, context, page = self._setup_mock(sp, goto_return=None)
+            page.goto.return_value = None
+            discover_website(self.config, max_pages=1, timeout_ms=1000)
+            context.close.assert_called()
+            browser.close.assert_called()
+
+    def test_cleanup_on_timeout(self):
+        with patch("modules.website_discovery.sync_playwright") as sp:
+            browser, context, page = self._setup_mock(sp, goto_side_effect=PlaywrightTimeoutError("t"))
+            discover_website(self.config, max_pages=1, timeout_ms=1000)
+            context.close.assert_called()
+            browser.close.assert_called()
+
+    def test_cleanup_on_playwright_error(self):
+        with patch("modules.website_discovery.sync_playwright") as sp:
+            browser, context, page = self._setup_mock(sp, goto_side_effect=PlaywrightError("boom"))
+            discover_website(self.config, max_pages=1, timeout_ms=1000)
+            context.close.assert_called()
+            browser.close.assert_called()
 
 
 if __name__ == "__main__":

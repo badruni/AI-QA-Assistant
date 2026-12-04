@@ -90,11 +90,12 @@ class DocumentManagerTests(unittest.TestCase):
                 self.project_id, result["manifest"]["document_id"]
             )
 
-    def test_new_version_requires_approved_previous_version(self):
+    def test_new_version_can_be_created_from_draft(self):
         result = self.create()
         doc_id = result["manifest"]["document_id"]
-        with self.assertRaises(ValueError):
-            document_manager.create_version(self.project_id, doc_id, {"new": True})
+        updated = document_manager.create_version(self.project_id, doc_id, {"new": True})
+        self.assertEqual(updated["manifest"]["current_version"], 2)
+        self.assertEqual(updated["version"]["status"], "DRAFT")
 
     def test_new_version_preserves_approved_version(self):
         result = self.create()

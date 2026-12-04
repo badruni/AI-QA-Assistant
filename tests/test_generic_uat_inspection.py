@@ -17,6 +17,10 @@ from modules.website_discovery import (
     WebsiteDiscoveryResult,
 )
 
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+from unittest.mock import patch, MagicMock
+
 
 class TestGenericUATFindings(unittest.TestCase):
     def test_creates_review_findings_from_dom_snapshot(self):
@@ -280,6 +284,112 @@ class TestGenericUATIntegration(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect_generic_uat(self.config, discovery)
 
+
+
+
+class TestGenericUATNegative(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.project_dir = Path(self.temp.name)
+        self.config = ScannerConfig(
+            project_id="GENERIC_UAT_NEG",
+            project_name="Generic UAT Neg",
+            base_url="http://127.0.0.1:8123/",
+            project_dir=self.project_dir,
+            check_images=False,
+            check_links=False,
+            max_requests_per_minute=10,
+            stop_after_consecutive_403=3,
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _discovery(self):
+        url = "http://127.0.0.1:8123/review"
+        discovered = DiscoveredPage(
+            url=url, final_url=url, title="Test", http_status=200,
+            status=ResultStatus.PASSED, page_type="unknown",
+            component_counts={}, internal_links=(), screenshot_path=None,
+            message="Test fixture",
+        )
+        return WebsiteDiscoveryResult(
+            project_id=self.config.project_id,
+            start_url=self.config.base_url,
+            status=ResultStatus.PASSED,
+            pages=(discovered,), max_pages=20, completed=True,
+            stopped_reason="", message="Test fixture",
+        )
+
+    def test_timeout_sets_timeout_status(self):
+        discovery = self._discovery()
+        with patch("modules.generic_uat_inspection.sync_playwright") as sp:
+            browser = sp.return_value.__enter__.return_value.chromium.launch.return_value
+            context = browser.new_context.return_value
+            page = context.new_page.return_value
+            page.goto.side_effect = PlaywrightTimeoutError("timeout")
+            page.title.return_value = ""
+            page.locator.return_value.inner_text.return_value = ""
+            result = inspect_generic_uat(self.config, discovery, timeout_ms=1000)
+        self.assertEqual(result.pages[0].status, ResultStatus.TIMEOUT)
+        self.assertFalse(result.completed)
+
+    def test_playwright_error_sets_blocked(self):
+        discovery = self._discovery()
+        with patch("modules.generic_uat_inspection.sync_playwright") as sp:
+            browser = sp.return_value.__enter__.return_value.chromium.launch.return_value
+            context = browser.new_context.return_value
+            page = context.new_page.return_value
+            page.goto.side_effect = PlaywrightError("boom")
+            result = inspect_generic_uat(self.config, discovery, timeout_ms=1000)
+        self.assertEqual(result.pages[0].status, ResultStatus.BLOCKED)
+        self.assertFalse(result.completed)
+
+    def test_screenshot_failure_non_fatal(self):
+        discovery = self._discovery()
+        with patch("modules.generic_uat_inspection.sync_playwright") as sp:
+            browser = sp.return_value.__enter__.return_value.chromium.launch.return_value
+            context = browser.new_context.return_value
+            page = context.new_page.return_value
+            resp = MagicMock()
+            resp.status = 200
+            page.goto.return_value = resp
+            page.title.return_value = "T"
+            page.locator.return_value.inner_text.return_value = "body"
+            page.evaluate.return_value = {
+                "navigation_count": 0, "form_count": 0, "card_count": 0,
+                "link_count": 0, "button_count": 0, "input_count": 0,
+                "image_count": 0, "links_without_href": 0,
+                "links_without_name": 0, "buttons_without_name": 0,
+                "inputs_without_label": 0, "images_without_alt": 0,
+            }
+            page.screenshot.side_effect = PlaywrightError("screenshot fail")
+            result = inspect_generic_uat(self.config, discovery, timeout_ms=1000)
+        self.assertEqual(result.pages[0].status, ResultStatus.PASSED)
+        self.assertIsNone(result.pages[0].screenshot_path)
+
+    def test_evidence_registration_failure_non_fatal(self):
+        discovery = self._discovery()
+        with (patch("modules.generic_uat_inspection.sync_playwright") as sp,
+              patch("modules.generic_uat_inspection.register_evidence", side_effect=RuntimeError("reg fail"))):
+            browser = sp.return_value.__enter__.return_value.chromium.launch.return_value
+            context = browser.new_context.return_value
+            page = context.new_page.return_value
+            resp = MagicMock()
+            resp.status = 200
+            page.goto.return_value = resp
+            page.title.return_value = "T"
+            page.locator.return_value.inner_text.return_value = "body"
+            page.evaluate.return_value = {
+                "navigation_count": 0, "form_count": 0, "card_count": 0,
+                "link_count": 0, "button_count": 0, "input_count": 0,
+                "image_count": 0, "links_without_href": 0,
+                "links_without_name": 0, "buttons_without_name": 0,
+                "inputs_without_label": 0, "images_without_alt": 0,
+            }
+            page.screenshot.return_value = None
+            result = inspect_generic_uat(self.config, discovery, timeout_ms=1000)
+        self.assertEqual(result.pages[0].status, ResultStatus.PASSED)
 
 if __name__ == "__main__":
     unittest.main()

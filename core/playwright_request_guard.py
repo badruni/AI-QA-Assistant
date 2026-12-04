@@ -87,17 +87,26 @@ class PlaywrightRequestGuard:
             return
 
         request_url = route.request.url
+        resource_type = getattr(route.request, "resource_type", None)
+        if not isinstance(resource_type, str):
+            resource_type = "document"
 
         if not self.is_allowed_url(request_url):
             self._finish_route(route, "abort", "blockedbyclient")
             return
 
-        try:
-            self.controller.acquire()
+        # The rate limiter and 403 threshold apply to document navigations
+        # (the requests this scanner actually makes). Sub-resources such as
+        # scripts, stylesheets and images are fulfilled without consuming a
+        # request slot so a page with many assets cannot stall the scanner.
+        count_request = (resource_type == "document")
 
-        except RequestSafetyStop:
-            self._finish_route(route, "abort", "blockedbyclient")
-            return
+        if count_request:
+            try:
+                self.controller.acquire()
+            except RequestSafetyStop:
+                self._finish_route(route, "abort", "blockedbyclient")
+                return
 
         try:
             response = route.fetch(max_redirects=0)
@@ -113,12 +122,12 @@ class PlaywrightRequestGuard:
             self._finish_route(route, "abort")
             return
 
-        try:
-            self.controller.record_response(response.status)
-
-        except RequestSafetyStop:
-            self._finish_route(route, "fulfill", response=response)
-            return
+        if count_request:
+            try:
+                self.controller.record_response(response.status)
+            except RequestSafetyStop:
+                self._finish_route(route, "fulfill", response=response)
+                return
 
         # Redirect diblokir agar browser tidak mengikuti Location
         # di luar pengawasan route handler.

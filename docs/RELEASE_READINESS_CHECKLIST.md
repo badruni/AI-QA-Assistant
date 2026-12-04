@@ -56,3 +56,37 @@ This verifies progress integration only; it does not complete all Milestone 2 ac
 The persisted local run at `test-results/m2_functional_e2e_ddf587d7e4/` verified Frontend QA, Discovery, Generic UAT, read-only Authentication Discovery, unified report persistence, three registered screenshots, SHA-256 verification, project isolation, and a single ordered terminal event per stage. Report SHA-256: `06a26e8b8dd8b8fe7b659e88ad119035a5b328f5bce2e55a6dd5c11fbe0317b0`. Report and evidence paths are recorded in `docs/AI_QA_Assistant_CHECKPOINT_2026-11-19.md`.
 
 The successful fixture had no image or link elements; non-empty image/link scanning is separately covered by the passing Frontend QA local E2E tests. A denser local run observed Authentication Discovery timeout after the shared request rate limit delayed navigation; it correctly reported Timeout/Needs Review, not success. Rate limits were not changed. External Cloudflare/WAF behavior remains unverified, symlink tests require another permitted host, and real-client sites were not accessed.
+
+## Roadmap v2.0 Alignment (2026-12-01)
+
+This section aligns the release gate with `MASTER_PROJECT_ROADMAP_ACCEPTANCE_CRITERIA.md` v2.0 and `AI_QA_Assistant_DAILY_WORK_PLAN_2026-11-25.md` v2.0. It does not upgrade any earlier status and does not change the release decision below.
+
+### Demo gate — 4 December 2026 (Website only)
+
+| Item | Required evidence | Status |
+|---|---|---|
+| Authorized local target discovered | Discovery report with sanitized URLs | Not yet run for the demo flow |
+| Pages/components recorded | Discovery report | Not yet verified end-to-end |
+| Scenarios generated and reviewed | Test case records with review status | Integration pending |
+| Supported scenarios executed | Test run with actual statuses | Integration pending |
+| Evidence registered and verified | Evidence IDs + SHA-256 | Integration pending |
+| Website UAT generated from actual results | UAT document following `Sample-UAT.docx` | Generator integration pending |
+| Website User Guide generated from scan | Guide document based on observed pages | Enrichment pending |
+| Traceability document → scenario → evidence | ID chain in document/report | Pending |
+| No mock results or evidence | Review of generated documents | Mandatory |
+| Repeatable on local Playground | Second run | Pending |
+
+Demo result must be reported as PASS only if all ten items are verified; otherwise PARTIAL.
+
+### Scope boundaries for this release cycle
+
+- CMS UAT and CMS User Guide are **not** part of the 4 December demo; CMS is not built (U6.1 not started).
+- 57-category behavioral verification is **not** complete; discovery and behavioral status are tracked separately.
+- Browser session support (persistent profile, manual/authorized session reuse) is **Not Implemented**.
+- Security Assessment is an optional module with a separate `security_assessment` scope; it is not a release prerequisite.
+- n8n is an optional, decoupled integration; it is not a release prerequisite.
+- Product security hardening, client isolation, localhost binding, rate limits, and the 403 stop threshold remain mandatory.
+
+### Release decision
+
+The earlier decision still applies: **Not Ready for Release Candidate.** Symlink containment tests have not executed, a clean installation on a second laptop has not been verified, and the full CMS/output-document release scope has not been implemented. External Cloudflare/WAF behavior remains Blocked pending authorization and an approved target. The 4 December demo gate is separate from the release gate and does not authorize a release claim.

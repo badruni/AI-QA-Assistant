@@ -19,6 +19,8 @@ from modules.frontend_scanner import (
 )
 from modules.generic_uat_inspection import GenericUATResult, inspect_generic_uat
 from modules.website_discovery import WebsiteDiscoveryResult, discover_website
+from core import findings as findings_module
+from core import finding_classifier
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,7 @@ class UnifiedQAWorkflowResult:
     verified_evidence: int = 0
     permission_check_status: str = "authorized"
     permission_check_message: str = "Otorisasi valid untuk target dan scope workflow."
+    findings: tuple = ()
 
 
 def run_unified_qa_workflow(config, timeout_ms=30000, progress=None):
@@ -117,6 +120,7 @@ def run_unified_qa_workflow(config, timeout_ms=30000, progress=None):
     discovery = None
     generic_uat = None
     authentication = None
+    all_findings = list(getattr(frontend, "findings", ()) or ())
 
     if frontend.status == ResultStatus.ACCESS_RESTRICTED or controller.is_stopped:
         reason = frontend.stopped_reason or "Akses frontend dibatasi."
@@ -130,7 +134,7 @@ def run_unified_qa_workflow(config, timeout_ms=30000, progress=None):
         _emit_skipped(progress, "Authentication Discovery", reason)
         return _make_result(
             config, frontend, discovery, generic_uat, authentication, stages,
-            progress,
+            progress, findings=tuple(all_findings),
         )
 
     discovery = _run_with_progress(
@@ -150,8 +154,24 @@ def run_unified_qa_workflow(config, timeout_ms=30000, progress=None):
         _emit_skipped(progress, "Authentication Discovery", reason)
         return _make_result(
             config, frontend, discovery, generic_uat, authentication, stages,
-            progress,
+            progress, findings=tuple(all_findings),
         )
+
+    # Classify discovery pages into findings (non-fatal).
+    try:
+        store = findings_module.FindingStore(config.project_dir, config.project_id)
+        ctx = finding_classifier.ClassificationContext(
+            project_id=config.project_id,
+            source=finding_classifier.FindingSource.WEBSITE_DISCOVERY,
+            url=config.base_url,
+            store=store,
+        )
+        for page in getattr(discovery, "pages", ()) or ():
+            f = finding_classifier.classify_discovery_page(page, ctx)
+            if f is not None:
+                all_findings.append(f)
+    except Exception:
+        pass
 
     generic_uat = _run_with_progress(
         inspect_generic_uat, progress, config, discovery,
@@ -160,6 +180,23 @@ def run_unified_qa_workflow(config, timeout_ms=30000, progress=None):
     stages.append(WorkflowStage(
         "generic_uat", generic_uat.status, generic_uat.message
     ))
+
+    # Classify generic UAT findings (non-fatal).
+    try:
+        store = findings_module.FindingStore(config.project_dir, config.project_id)
+        ctx = finding_classifier.ClassificationContext(
+            project_id=config.project_id,
+            source=finding_classifier.FindingSource.GENERIC_UAT,
+            url=config.base_url,
+            store=store,
+        )
+        for f in finding_classifier.classify_uat_findings(
+            getattr(generic_uat, "findings", ()) or (), ctx
+        ):
+            all_findings.append(f)
+    except Exception:
+        pass
+
     if generic_uat.status == ResultStatus.ACCESS_RESTRICTED or controller.is_stopped:
         reason = generic_uat.stopped_reason or "Generic UAT dibatasi."
         stages.append(WorkflowStage(
@@ -168,7 +205,7 @@ def run_unified_qa_workflow(config, timeout_ms=30000, progress=None):
         _emit_skipped(progress, "Authentication Discovery", reason)
         return _make_result(
             config, frontend, discovery, generic_uat, authentication, stages,
-            progress,
+            progress, findings=tuple(all_findings),
         )
 
     authentication = _run_with_progress(
@@ -179,9 +216,10 @@ def run_unified_qa_workflow(config, timeout_ms=30000, progress=None):
         "authentication_discovery", authentication.status,
         authentication.message,
     ))
+    # Authentication observations are not bugs; no findings added.
     return _make_result(
         config, frontend, discovery, generic_uat, authentication, stages,
-        progress,
+        progress, findings=tuple(all_findings),
     )
 
 
@@ -206,6 +244,7 @@ def _make_result(
     config, frontend, discovery, generic_uat, authentication, stages, progress=None,
     permission_check_status="authorized",
     permission_check_message="Otorisasi valid untuk target dan scope workflow.",
+    findings=(),
 ):
     statuses = [stage.status for stage in stages if stage.status is not None]
     if ResultStatus.ACCESS_RESTRICTED in statuses:
@@ -265,6 +304,7 @@ def _make_result(
         verified_evidence=verified_evidence,
         permission_check_status=permission_check_status,
         permission_check_message=permission_check_message,
+        findings=tuple(findings),
     )
 
     evidence_progress_status = (

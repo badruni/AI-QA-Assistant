@@ -95,7 +95,7 @@ def save_inspection_report(project_id, inspection_type, result):
     validate_project_id(project_id)
     if inspection_type not in (
         "generic_uat", "authentication_discovery", "frontend_homepage",
-        "frontend_qa", "unified_qa",
+        "frontend_qa", "unified_qa", "test_run",
     ):
         raise ValueError("Jenis inspeksi laporan tidak dikenal.")
     get_project(project_id)

@@ -55,6 +55,7 @@ from core.progress_tracking import ProgressReporter
 from core.report_manager import save_inspection_report
 from core.evidence_manager import verify_evidence
 from core.security import sanitize_text, sanitize_url
+from core.path_safety import resolve_project_path
 from core.evidence_viewer import (
     list_project_evidence,
     get_evidence_details,
@@ -82,6 +83,14 @@ from modules.website_discovery import discover_website
 from modules.generic_uat_inspection import inspect_generic_uat
 from modules.authentication_discovery import inspect_authentication
 from modules.qa_workflow import run_unified_qa_workflow
+from core.test_run_manager import (
+    create_test_run, execute_test_run, list_test_runs, get_test_run,
+)
+from core.test_case_model import list_test_cases, set_test_case_review, ReviewStatus, update_test_case, TestCaseStore
+from core.test_scenario_generator import generate_test_scenarios
+from core.ai_provider import AIConfig, OllamaProvider
+from core.ai_scenario_generator import generate_ai_scenarios, generate_hybrid_scenarios
+from modules.ai_scenario_enhancer import AIScenarioEnhancer, AIScenarioEnhancerConfig
 
 from modules.documentation_generator import generate_document_draft
 from core.document_viewer import open_document_viewer
@@ -106,6 +115,10 @@ def show_menu(active_project_id=None):
     print("9. Keluar")
     print("10. Unified QA Workflow (Frontend + Advanced Inspection)")
     print("11. Kelola Otorisasi QA")
+    print("12. Test Run Manager (QA Test Management)")
+    print("13. AI-Assisted Scenario Generator (Ollama lokal)")
+    print("14. Review Test Cases (QA Approval)")
+    print("15. Buka sesi browser manual (authorized session reuse)")
 
     if active_project_id:
         print(f"\nProyek aktif: {active_project_id}")
@@ -1190,7 +1203,10 @@ def run_evidence_viewer(active_project_id):
 
 def run_documentation_generator(active_project_id):
     """Create/review/preview/export project documentation drafts."""
-    from modules.documentation_generator import generate_document_draft, list_project_document_drafts
+    from core.test_execution_engine import execute_test_case, open_manual_browser_session
+    from modules.documentation_generator import (
+        generate_document_draft, list_project_document_drafts, acknowledge_unverified,
+    )
     from core.document_viewer import open_document_viewer
     from core.docx_renderer import render_approved_docx
     from core.document_manager import approve_document, get_document
@@ -1205,16 +1221,17 @@ def run_documentation_generator(active_project_id):
     while True:
         print("\n--- DOCUMENTATION GENERATOR ---")
         print("Project ID:", active_project_id)
-        print("1. Buat draft UAT")
-        print("2. Buat draft User Guide Web")
-        print("3. Buat draft User Guide CMS")
-        print("4. Daftar dan review dokumen")
-        print("5. Kembali")
+        print("1. Buat draft UAT Website (UAT_Web)")
+        print("2. Buat draft UAT CMS (UAT_CMS)")
+        print("3. Buat draft User Guide Web")
+        print("4. Buat draft User Guide CMS")
+        print("5. Daftar dan review dokumen")
+        print("6. Kembali")
         choice = input("Pilih menu: ").strip()
-        if choice == "5":
+        if choice == "6":
             break
-        if choice in ("1", "2", "3"):
-            doc_type = {"1": "UAT", "2": "User_Guide_Web", "3": "User_Guide_CMS"}[choice]
+        if choice in ("1", "2", "3", "4"):
+            doc_type = {"1": "UAT_Web", "2": "UAT_CMS", "3": "User_Guide_Web", "4": "User_Guide_CMS"}[choice]
             try:
                 record = generate_document_draft(active_project_id, doc_type)
                 manifest, version = record["manifest"], record["version"]
@@ -1230,7 +1247,7 @@ def run_documentation_generator(active_project_id):
                 print("DOCX final belum dibuat. Persetujuan hanya tersedia setelah seluruh bagian diverifikasi.")
             except Exception as error:
                 print("\n[INFO] Draft tidak dapat dibuat:", sanitize_text(error))
-        elif choice == "4":
+        elif choice == "5":
             docs = list_project_document_drafts(active_project_id)
             if not docs:
                 print("Belum ada dokumen.")
@@ -1245,17 +1262,33 @@ def run_documentation_generator(active_project_id):
                 number = int(selected)
                 item = docs[number - 1]
                 doc_id = item["document_id"]
-                action = input("Aksi: [1] Preview [2] Approve [3] Export DOCX [Enter] kembali: ").strip()
+                action = input("Aksi: [1] Preview [2] Acknowledge unverified [3] Approve [4] Export DOCX [Enter] kembali: ").strip()
                 if action == "1":
                     open_document_viewer(active_project_id, doc_id)
                 elif action == "2":
                     current = get_document(active_project_id, doc_id)["version"]
+                    if not current.get("unverified_sections"):
+                        print("Tidak ada bagian yang belum diverifikasi.")
+                    else:
+                        for item in current.get("unverified_sections") or []:
+                            print("-", item)
+                        reviewer = input("Nama reviewer (non-sensitif): ").strip()
+                        note = input("Catatan acknowledgment: ").strip()
+                        try:
+                            updated = acknowledge_unverified(active_project_id, doc_id, reviewer, note)
+                            print("Bagian ditandai terverifikasi. Unverified tersisa:",
+                                  len(updated["version"].get("unverified_sections", [])))
+                        except ValueError as error:
+                            print("[INFO]", sanitize_text(error))
+                elif action == "3":
+                    current = get_document(active_project_id, doc_id)["version"]
                     if current.get("unverified_sections"):
                         print("Persetujuan ditolak: masih ada bagian yang belum diverifikasi.")
+                        print("Gunakan opsi 2 untuk acknowledgment eksplisit per bagian.")
                     elif input("Konfirmasi: Anda telah memeriksa isi dan evidence? (y/n): ").strip().lower() == "y":
                         approved = approve_document(active_project_id, doc_id)
                         print("Versi disetujui:", approved["version"].get("status"))
-                elif action == "3":
+                elif action == "4":
                     output = render_approved_docx(active_project_id, doc_id)
                     print("DOCX dibuat:", output)
             except (ValueError, IndexError, OSError, RuntimeError) as error:
@@ -1263,6 +1296,394 @@ def run_documentation_generator(active_project_id):
         else:
             print("Pilihan tidak valid.")
     return active_project_id
+
+def run_test_run_menu(active_project_id):
+    if not active_project_id:
+        print("\\nBelum ada proyek aktif.")
+        active_project_id = select_active_project()
+        if not active_project_id:
+            print("\\nTest Run tidak dijalankan.")
+            return active_project_id
+
+    try:
+        config = load_scanner_config(active_project_id)
+    except Exception as error:
+        print("\\n[ERROR] Konfigurasi proyek tidak valid.")
+        print("Detail:", sanitize_text(error))
+        return active_project_id
+
+    if not _project_authorization_allowed(config):
+        return active_project_id
+
+    cases = list_test_cases(active_project_id)
+    if not cases:
+        print("\\nBelum ada Test Case untuk proyek ini.")
+        print("Buat Test Case terlebih dahulu melalui modul Test Case.")
+        return active_project_id
+
+    approved = [c for c in cases if c.review_status == ReviewStatus.APPROVED
+                and c.automation_status.value == "executable"]
+    print(f"\\nTest Case tersedia: {len(cases)}")
+    for c in cases:
+        print(f"  - {c.test_case_id}: {c.title} ({c.automation_status.value}, review={c.review_status.value})")
+
+    if not approved:
+        print("\\nTidak ada test case yang approved dan executable.")
+        print("Gunakan menu 14 untuk menyetujui skenario terlebih dahulu.")
+        return active_project_id
+
+    run = create_test_run(active_project_id, [c.test_case_id for c in approved])
+    print(f"\\nTest Run dibuat: {run.run_id} (hanya approved & executable)")
+
+    base_url = config.base_url
+    project_dir = config.project_dir
+    profile_dir = resolve_project_path(project_dir, "browser_profile")
+
+    print("\\nMenjalankan Test Run...")
+    run = execute_test_run(
+        active_project_id, run.run_id, base_url, project_dir,
+        timeout_ms=30000, max_steps=100, save_report=True,
+        require_authorization=True, require_approval=True,
+        profile_dir=profile_dir, headless=True,
+    )
+
+    summary = run.summary or {}
+    print("\\n================================")
+    print("       HASIL TEST RUN")
+    print("================================")
+    print("Run ID   :", run.run_id)
+    print("Status   :", run.status)
+    if getattr(run, "blocked_reason", ""):
+        print("Blocked  :", run.blocked_reason)
+    print("Total    :", summary.get("total", 0))
+    print("Passed   :", summary.get("passed", 0))
+    print("Failed   :", summary.get("failed", 0))
+    print("Blocked  :", summary.get("blocked", 0))
+    print("Skipped  :", summary.get("skipped", 0))
+    print("Needs Rv :", summary.get("needs_review", 0))
+    if run.report_path:
+        print("Report   :", run.report_path)
+
+    runs = list_test_runs(active_project_id)
+    print(f"\\nRiwayat Test Run: {len(runs)} run")
+
+    return active_project_id
+
+
+def run_ai_scenario_menu(active_project_id):
+    """Generate scenarios from the latest Unified QA report using local-only AI."""
+    if not active_project_id:
+        print("\nBelum ada proyek aktif.")
+        active_project_id = select_active_project()
+        if not active_project_id:
+            print("AI Scenario Generator tidak dijalankan.")
+            return active_project_id
+
+    try:
+        config = load_scanner_config(active_project_id)
+        project_dir = Path(config.project_dir)
+        reports_dir = project_dir / "reports"
+        reports = sorted(
+            reports_dir.glob("unified_qa_*.json"),
+            key=lambda item: item.stat().st_mtime,
+            reverse=True,
+        ) if reports_dir.is_dir() else []
+        if not reports:
+            print("\nBelum ada laporan Unified QA.")
+            print("Jalankan menu 10 terlebih dahulu untuk mengumpulkan data discovery.")
+            return active_project_id
+
+        with reports[0].open("r", encoding="utf-8") as handle:
+            report = json.load(handle)
+        if report.get("project_id") != active_project_id:
+            print("\n[BLOCKED] Project ID laporan tidak sesuai dengan proyek aktif.")
+            return active_project_id
+        result = report.get("result") or {}
+        discovery = result.get("website_discovery")
+        if not isinstance(discovery, dict) or not discovery.get("pages"):
+            print("\nLaporan terbaru tidak memiliki data Website Discovery.")
+            print("Jalankan ulang Unified QA jika discovery sebelumnya tidak berhasil.")
+            return active_project_id
+
+        frontend = result.get("frontend") or {}
+
+        # Convert the JSON report tree to attribute-access objects expected by U2.
+        from types import SimpleNamespace
+
+        def _as_objects(value):
+            if isinstance(value, dict):
+                return SimpleNamespace(**{key: _as_objects(item) for key, item in value.items()})
+            if isinstance(value, list):
+                return [_as_objects(item) for item in value]
+            return value
+
+        discovery = _as_objects(discovery)
+        image_results = _as_objects(frontend.get("image_results") or [])
+        link_results = _as_objects(frontend.get("link_results") or [])
+        generic_uat = _as_objects(result.get("generic_uat"))
+        auth_result = _as_objects(result.get("authentication_discovery"))
+        store = TestCaseStore(project_dir, active_project_id)
+
+        print("\n================================")
+        print("     AI SCENARIO GENERATOR")
+        print("================================")
+        print("Sumber data :", reports[0].name)
+        print("Halaman     :", len(discovery.get("pages") or []))
+        print("Model lokal :", os.environ.get("AI_QA_AI_MODEL", "llama3.2:1b"))
+        print("1. Rule-based (tanpa AI)")
+        print("2. AI-assisted (Ollama lokal)")
+        print("3. Hybrid (rule-based + AI)")
+        mode = input("Pilih mode: ").strip()
+        if mode not in ("1", "2", "3"):
+            print("Mode tidak valid.")
+            return active_project_id
+
+        provider = None
+        ai_config = AIConfig.from_env() if mode in ("2", "3") else AIConfig()
+        if mode in ("2", "3"):
+            if not ai_config.enabled:
+                enable = input("AI belum aktif. Aktifkan untuk sesi aplikasi ini? (y/n): ").strip().lower()
+                if enable != "y":
+                    print("AI tidak diaktifkan. Tidak ada request ke Ollama.")
+                    if mode == "2":
+                        return active_project_id
+                else:
+                    os.environ["AI_QA_AI_ENABLED"] = "1"
+                    ai_config = AIConfig.from_env()
+            if ai_config.enabled:
+                provider = OllamaProvider(ai_config)
+                status = provider.status()
+                print("Status Ollama:", status["reason"])
+                if not status["available"]:
+                    print("Tidak ada request pembuatan skenario. Periksa Ollama dan model lokal.")
+                    if mode == "2":
+                        return active_project_id
+
+        common = {
+            "discovery_result": discovery,
+            "image_results": image_results,
+            "link_results": link_results,
+            "generic_uat_result": generic_uat,
+            "auth_result": auth_result,
+            "project_id": active_project_id,
+            "store": store,
+            "projects_dir": project_dir.parent,
+        }
+        if mode == "1":
+            output = generate_test_scenarios(**common)
+        elif mode == "2":
+            output = generate_ai_scenarios(**common, provider=provider, config=ai_config)
+        else:
+            output = generate_hybrid_scenarios(**common, provider=provider, config=ai_config)
+
+        # M4: AI Scenario Enhancement - enhance rule-based scenarios with AI narration
+        # This runs after scenario generation in all modes when AI is enabled.
+        # Converts TestCase objects to dicts for the enhancer, then back.
+        ai_enhanced = False
+        if ai_config and ai_config.enabled:
+            try:
+                from core.ai_provider import AIConfig as AIProviderConfig
+                enhancer_cfg = AIScenarioEnhancerConfig.from_env()
+                # Check if provider is available
+                provider_check = create_provider(AIProviderConfig(enabled=True, provider=enhancer_cfg.provider, endpoint=enhancer_cfg.endpoint, model=enhancer_cfg.model))
+                if provider_check.is_available():
+                    enhancer = AIScenarioEnhancer(enhancer_cfg)
+                    # Convert TestCase objects to dicts for the enhancer
+                    scenarios_to_enhance = []
+                    for tc in output.get("test_cases", []):
+                        d = tc.to_dict() if hasattr(tc, 'to_dict') else dict(tc)
+                        # Ensure required keys for enhancer
+                        if 'title' in d or 'description' in d:
+                            scenarios_to_enhance.append(d)
+                    if scenarios_to_enhance:
+                        enhanced_result = enhancer.enhance_scenarios(scenarios_to_enhance)
+                        # Convert enhanced dicts back to TestCase objects
+                        enhanced_tc = []
+                        for i, e in enumerate(enhanced_result.enhanced_scenarios):
+                            # Merge AI enhancement notes into the existing test case
+                            if i < len(output["test_cases"]):
+                                orig_tc = output["test_cases"][i]
+                                # Preserve all original TestCase fields, override with enhancement notes
+                                new_tc = orig_tc.to_dict() if hasattr(orig_tc, 'to_dict') else dict(orig_tc)
+                                # Apply AI enhancement notes
+                                new_tc["enhancement_notes"] = e.get("enhancement_notes", "")
+                                new_tc["ai_confidence"] = e.get("ai_confidence", "low")
+                                new_tc["ai_requires_review"] = True  # ALWAYS True
+                                new_tc["ai_source"] = e.get("ai_source", "ollama")
+                                # Merge any additional AI observations
+                                if "ai_observations" in e:
+                                    new_tc["ai_observations"] = e["ai_observations"]
+                                # Reconstruct TestCase
+                                try:
+                                    rebuilt = TestCase(**new_tc)
+                                    enhanced_tc.append(rebuilt)
+                                except Exception:
+                                    # Fallback: keep original with notes added
+                                    orig_tc.enhancement_notes = e.get("enhancement_notes", "")
+                                    orig_tc.ai_requires_review = True
+                                    enhanced_tc.append(orig_tc)
+                            else:
+                                enhanced_tc.append(e)
+                        output["test_cases"] = enhanced_tc
+                        ai_enhanced = True
+                    else:
+                        # Provider not available - deterministic fallback
+                        ai_enhanced = False
+                else:
+                    # Provider not available - deterministic fallback
+                    ai_enhanced = False
+            except Exception as e:
+                logger.warning(f"AI scenario enhancement failed: {e}")
+                # Continue without enhancement - fallback to original scenarios
+                ai_enhanced = False
+
+        
+        print("\nHasil Scenario Generation")
+        print("Dibuat     :", output.get("created", 0))
+        print("Dilewati   :", output.get("skipped", 0))
+        print("Duplikat   :", output.get("duplicates", 0))
+        if output.get("errors"):
+            print("Gagal simpan:", output.get("errors"))
+            for msg in (output.get("error_messages") or []):
+                print("  -", sanitize_text(msg))
+        print("Test Case tersimpan di project:", active_project_id)
+        print("Catatan: seluruh skenario AI berstatus needs_review.")
+        log_info(
+            "AI Scenario Generation",
+            f"Project ID: {active_project_id}; mode: {mode}; "
+            f"created: {output.get('created', 0)}; skipped: {output.get('skipped', 0)}.",
+        )
+    except Exception as error:
+        print("\n[ERROR] Scenario generation tidak dapat diselesaikan.")
+        print("Detail aman:", sanitize_text(error)[:200])
+        log_warning("AI Scenario Generation", "Scenario generation gagal atau dihentikan.")
+
+    return active_project_id
+
+
+def run_test_case_review_menu(active_project_id):
+    """Review and approve/reject generated test scenarios."""
+    if not active_project_id:
+        print("\nBelum ada proyek aktif.")
+        active_project_id = select_active_project()
+        if not active_project_id:
+            return active_project_id
+
+    try:
+        config = load_scanner_config(active_project_id)
+        project_dir = Path(config.project_dir)
+    except Exception as error:
+        print("\n[ERROR] Konfigurasi proyek tidak valid:", sanitize_text(error))
+        return active_project_id
+
+    from core.test_case_model import list_test_cases, set_test_case_review, ReviewStatus
+
+    while True:
+        cases = list_test_cases(active_project_id, projects_dir=project_dir.parent)
+        if not cases:
+            print("\nBelum ada Test Case untuk proyek ini.")
+            return active_project_id
+
+        print("\n--- REVIEW TEST CASES ---")
+        print("Project ID:", active_project_id)
+        pending = [c for c in cases if c.review_status != ReviewStatus.APPROVED]
+        print(f"Total: {len(cases)} | Pending/Rejected: {len(pending)}")
+        for index, c in enumerate(cases, 1):
+            print(
+                f"{index}. [{c.review_status.value}] {c.test_case_id} - {c.title} "
+                f"({c.automation_status.value}, {c.category.value})"
+            )
+
+        selected = input("Masukkan nomor test case (kosong untuk kembali): ").strip()
+        if not selected:
+            break
+        try:
+            number = int(selected)
+            c = cases[number - 1]
+        except (ValueError, IndexError):
+            print("Pilihan tidak valid.")
+            continue
+
+        print("\nDetail:")
+        print("ID      :", c.test_case_id)
+        print("Judul   :", c.title)
+        print("Kategori:", c.category.value)
+        print("Status  :", c.review_status.value)
+        print("Expected:", c.expected_result)
+        print("Steps   :")
+        for s in c.steps:
+            print(f"  {s.step_number}. {s.action.value} {s.target} {s.value}".strip())
+
+        action = input("Aksi: [1] Approve [2] Reject [3] Needs Review [Enter] kembali: ").strip()
+        if action == "1":
+            reviewer = input("Nama reviewer (non-sensitif): ").strip()
+            note = input("Catatan (opsional): ").strip()
+            try:
+                updated = set_test_case_review(
+                    active_project_id, c.test_case_id, ReviewStatus.APPROVED,
+                    reviewer=reviewer, note=note, projects_dir=project_dir.parent,
+                )
+                print("Disetujui:", updated.test_case_id, "oleh", updated.reviewed_by)
+            except ValueError as error:
+                print("[INFO]", sanitize_text(error))
+        elif action == "2":
+            reviewer = input("Nama reviewer (non-sensitif): ").strip()
+            note = input("Alasan penolakan: ").strip()
+            try:
+                updated = set_test_case_review(
+                    active_project_id, c.test_case_id, ReviewStatus.REJECTED,
+                    reviewer=reviewer, note=note, projects_dir=project_dir.parent,
+                )
+                print("Ditolak:", updated.test_case_id)
+            except ValueError as error:
+                print("[INFO]", sanitize_text(error))
+        elif action == "3":
+            try:
+                updated = set_test_case_review(
+                    active_project_id, c.test_case_id, ReviewStatus.NEEDS_REVIEW,
+                    reviewer="", note="", projects_dir=project_dir.parent,
+                )
+                print("Dipertahankan sebagai needs_review:", updated.test_case_id)
+            except ValueError as error:
+                print("[INFO]", sanitize_text(error))
+        else:
+            continue
+
+    return active_project_id
+
+
+def run_manual_browser_session_menu(active_project_id):
+    """Open a headed persistent browser context for authorized manual login."""
+    if not active_project_id:
+        print("\nBelum ada proyek aktif.")
+        active_project_id = select_active_project()
+        if not active_project_id:
+            return active_project_id
+
+    try:
+        config = load_scanner_config(active_project_id)
+        project_dir = Path(config.project_dir)
+    except Exception as error:
+        print("\n[ERROR] Konfigurasi proyek tidak valid:", sanitize_text(error))
+        return active_project_id
+
+    profile_dir = resolve_project_path(project_dir, "browser_profile")
+    print("Profile path:", profile_dir)
+    start_url = config.base_url
+    print("URL awal:", start_url)
+    print("Sesi ini menggunakan authorization yang sudah tercatat.")
+    try:
+        open_manual_browser_session(
+            active_project_id, profile_dir, start_url,
+            on_ready=lambda: input("Selesai login? Tekan Enter untuk menutup sesi browser..."),
+        )
+        print("Sesi browser ditutup. Profile tersimpan untuk run berikutnya.")
+    except PermissionError as error:
+        print("[BLOCKED]", sanitize_text(error))
+    except Exception as error:
+        print("[ERROR]", sanitize_text(error))
+    return active_project_id
+
 
 def main():
     active_project_id = None
@@ -1320,6 +1741,18 @@ def main():
 
             elif choice == "11":
                 active_project_id = manage_project_authorization(active_project_id)
+
+            elif choice == "12":
+                active_project_id = run_test_run_menu(active_project_id)
+
+            elif choice == "13":
+                active_project_id = run_ai_scenario_menu(active_project_id)
+
+            elif choice == "14":
+                active_project_id = run_test_case_review_menu(active_project_id)
+
+            elif choice == "15":
+                active_project_id = run_manual_browser_session_menu(active_project_id)
 
             else:
                 print("Pilihan tidak valid.")

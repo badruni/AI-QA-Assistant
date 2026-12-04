@@ -63,8 +63,11 @@ def _normalize_internal_url(href, current_url, guard):
             return None
         if not guard.is_allowed_url(target):
             return None
+        path = parsed.path or "/"
+        if path != "/" and path.endswith("/"):
+            path = path.rstrip("/")
         return urlunsplit((
-            parsed.scheme.lower(), parsed.netloc, parsed.path or "/",
+            parsed.scheme.lower(), parsed.netloc, path,
             parsed.query, "",
         ))
     except (TypeError, ValueError):
@@ -245,7 +248,7 @@ def _discover_website_impl(
                     if response is not None:
                         http_status = response.status
                     title = page.title()
-                    body = page.locator("body").inner_text(timeout=3000)
+                    body = page.locator("body").inner_text(timeout=10000)
                     access_classification = classify_access_restriction(
                         http_status, title, body
                     )

@@ -3,9 +3,10 @@ from datetime import datetime, timezone
 import json
 
 from core.project_manager import PROJECTS_DIR, get_project, validate_project_id
-from core.document_manager import create_document, list_documents
+from core.document_manager import create_document, list_documents, acknowledge_unverified
 from core.document_content_model import create_document_content, make_section
 from core.evidence_manager import list_evidence, verify_evidence
+from core.test_case_model import get_test_case, list_test_cases
 
 
 def _reports(project_id):
@@ -51,6 +52,37 @@ def _report_result(records, inspection_type):
     return None, None
 
 
+def _generic_uat_from_records(records):
+    """Return a generic_uat-shaped result, falling back to unified_qa."""
+    name, result = _report_result(records, "generic_uat")
+    if result is not None and (result.get("pages") or []):
+        return name, result
+    # Fall back to the generic_uat embedded in a unified_qa report.
+    uname, unified = _report_result(records, "unified_qa")
+    if unified is not None:
+        embedded = unified.get("generic_uat")
+        if isinstance(embedded, dict) and (embedded.get("pages") or []):
+            return (uname, embedded)
+        # Last resort: build page observations from website_discovery.
+        wd = unified.get("website_discovery")
+        if isinstance(wd, dict) and (wd.get("pages") or []):
+            pages = []
+            for p in wd.get("pages") or []:
+                if not isinstance(p, dict):
+                    continue
+                pages.append({
+                    "page_url": p.get("url") or p.get("page_url"),
+                    "http_status": p.get("http_status"),
+                    "status": p.get("status"),
+                    "component_summary": p.get("component_counts") or {},
+                    "title": p.get("title"),
+                })
+            return (uname, {"pages": pages, "findings": (embedded or {}).get("findings") or []})
+    if result is not None:
+        return name, result
+    return None, None
+
+
 def _text(value, fallback="Belum tersedia"):
     if value is None or value == "":
         return fallback
@@ -71,13 +103,125 @@ def _page_rows(pages):
     return rows or [["Belum ada halaman pada laporan", "-", "Needs Review", "{}"]]
 
 
-def _make_uat_sections(project, result, evidence_records):
+def _latest_test_run(records):
+    """Return the newest test_run result payload, or None."""
+    for name, payload in records:
+        if payload.get("inspection_type") == "test_run":
+            return name, payload.get("result") or {}
+    return None, None
+
+
+def _discovery_result(records):
+    """Return the newest discovery-like result (unified_qa or generic_uat)."""
+    name, payload = _report_result(records, "unified_qa")
+    if payload is not None:
+        wd = payload.get("website_discovery")
+        if isinstance(wd, dict) and wd.get("pages"):
+            return name, wd
+    # Fallback to generic_uat pages shaped like discovery pages.
+    name, payload = _report_result(records, "generic_uat")
+    if payload is not None and payload.get("pages"):
+        return name, payload
+    return None, None
+
+
+def _status_to_uat(status):
+    mapping = {
+        "passed": "Sesuai",
+        "failed": "Tidak sesuai",
+        "blocked": "Belum bisa dicoba",
+        "skipped": "Belum dicoba",
+        "needs_review": "Needs Review",
+        "timeout": "Belum bisa dicoba",
+    }
+    return mapping.get(str(status).lower(), "Belum dicoba")
+
+
+def _category_label(value):
+    labels = {
+        "page_load": "Pemuatan halaman",
+        "navigation": "Navigasi",
+        "link_check": "Tautan",
+        "image_check": "Gambar",
+        "form_structure": "Formulir",
+        "ui_component": "Komponen UI",
+        "responsive": "Responsif",
+        "accessibility": "Aksesibilitas",
+        "authentication": "Autentikasi",
+        "security": "Keamanan",
+        "other": "Lainnya",
+    }
+    return labels.get(str(value), str(value))
+
+
+def _make_uat_sections(project, result, evidence_records, test_run_result=None):
     pages = result.get("pages") or []
     findings = result.get("findings") or []
     project_name = project.get("project_name", "Belum tersedia")
-    base_url = project.get("website_url") or project.get("web_url") or (
+    base_url = project.get("website_url") or project.get("web_url") or project.get("base_url") or (
         pages[0].get("page_url") if pages else "Belum tersedia"
     )
+    project_id = project.get("project_id")
+
+    # Resolve test cases for enrichment when a run exists.
+    test_case_map = {}
+    if project_id:
+        try:
+            for tc in list_test_cases(project_id, projects_dir=PROJECTS_DIR):
+                test_case_map[tc.test_case_id] = tc
+        except Exception:
+            test_case_map = {}
+
+    rows = []
+    if test_run_result is not None:
+        executions = test_run_result.get("execution_results") or []
+        for er in executions:
+            tc_id = er.get("test_case_id") or "-"
+            tc = test_case_map.get(tc_id)
+            steps_text = ""
+            if tc is not None and tc.steps:
+                steps_text = "; ".join(
+                    f"{s.step_number}. {s.action.value} {s.target}".strip()
+                    for s in tc.steps
+                )
+            elif er.get("executed_steps"):
+                steps_text = "; ".join(
+                    f"{s.get('step_number', '')}. {s.get('action', '')} {s.get('message', '')}".strip()
+                    for s in (er.get("executed_steps") or [])
+                )
+            if not steps_text:
+                steps_text = "Langkah belum tersedia"
+            data_uji = "Tidak ditentukan"
+            expected = tc.expected_result if tc is not None else "Tidak ditentukan"
+            if not expected:
+                expected = "Tidak ditentukan"
+            actual = er.get("actual_result") or "Belum dicoba"
+            module = _category_label(tc.category.value if tc is not None else "other")
+            scenario = tc.title if tc is not None else tc_id
+            evidence_ids = er.get("evidence_ids") or []
+            evidence_text = ", ".join(evidence_ids) if evidence_ids else "Tidak ada"
+            rows.append([
+                tc_id,
+                module,
+                scenario,
+                steps_text,
+                data_uji,
+                expected,
+                actual,
+                _status_to_uat(er.get("status")),
+                evidence_text,
+            ])
+    else:
+        rows = None
+
+    if rows is None:
+        # Fallback template (no test run yet).
+        rows = [
+            ["TBD-001", "Belum ditentukan", "Belum disusun", "Belum disusun",
+             "Belum ditentukan", "Harus ditetapkan sebelum pengujian",
+             "Belum diuji", "Belum dicoba", "Tidak ada"]
+        ]
+
     sections = [
         make_section("1. Informasi Dokumen", [
             {"type": "table", "headers": ["Informasi", "Detail"], "rows": [
@@ -92,7 +236,7 @@ def _make_uat_sections(project, result, evidence_records):
             ]},
         ], "uat-document-info"),
         make_section("2. Pendahuluan", [
-            {"type": "paragraph", "text": "Dokumen ini merupakan draft acuan User Acceptance Testing. Sumber awal berupa laporan observasi Generic UAT; laporan tersebut tidak dengan sendirinya membuktikan fungsi bisnis berjalan sesuai harapan."},
+            {"type": "paragraph", "text": "Dokumen ini merupakan draft acuan User Acceptance Testing. Sumber awal berupa laporan observasi Generic UAT dan, bila tersedia, hasil Test Run aktual. Laporan inspeksi DOM tidak dengan sendirinya membuktikan fungsi bisnis berjalan sesuai harapan."},
             {"type": "heading", "text": "2.1 Tujuan Pengujian"},
             {"type": "paragraph", "text": "Menyiapkan pencatatan pengujian penerimaan terhadap fungsi website yang telah disepakati. Tujuan dan skenario final perlu dikonfirmasi oleh pemilik produk dan penguji."},
             {"type": "heading", "text": "2.2 Kriteria Penerimaan"},
@@ -110,18 +254,12 @@ def _make_uat_sections(project, result, evidence_records):
             ]},
         ], "uat-introduction"),
         make_section("3. Skenario Pengujian", [
-            {"type": "paragraph", "text": "Daftar di bawah merupakan kerangka pengisian. Laporan inspeksi DOM tidak menyediakan skenario fungsional, langkah uji, data uji, atau expected result."},
-            {"type": "table", "headers": ["Kode", "Modul", "Jumlah", "Cakupan Fungsional"], "rows": [
-                ["TBD", "Modul dari hasil analisis kebutuhan", "Belum ditentukan", "Perlu disepakati"],
-                ["GST", "Pengunjung (Guest)", "Belum ditentukan", "Belum disusun"],
-                ["MBR", "Member", "Belum ditentukan", "Keberadaan/alur member perlu diverifikasi"],
-            ]},
-            {"type": "table", "caption": "Template test case — belum merupakan hasil pengujian", "headers": [
+            {"type": "paragraph", "text": "Daftar berikut berisi skenario dari hasil Test Run aktual bila tersedia; jika belum, merupakan kerangka pengisian. Laporan inspeksi DOM tidak menyediakan skenario fungsional, langkah uji, data uji, atau expected result."},
+            {"type": "table", "headers": [
                 "ID Test Case", "Modul / Fitur", "Skenario Pengujian", "Langkah Pengujian",
-                "Data Uji", "Hasil yang Diharapkan", "Status"
-            ], "rows": [
-                ["TBD-001", "Belum ditentukan", "Belum disusun", "Belum disusun", "Belum ditentukan", "Harus ditetapkan sebelum pengujian", "Belum diuji"]
-            ]},
+                "Data Uji", "Hasil yang Diharapkan", "Actual Result", "Status",
+                "Evidence"
+            ], "rows": rows},
         ], "uat-test-scenarios"),
         make_section("4. Catatan Pengujian", [
             {"type": "paragraph", "text": "Isi bagian ini setelah pelaksanaan UAT. Gunakan ID Test Case dari tabel skenario agar kendala dan evidence dapat ditelusuri."},
@@ -129,73 +267,164 @@ def _make_uat_sections(project, result, evidence_records):
                 ["Belum ada catatan", "Belum diuji", "Diisi saat UAT", "Evidence ditambahkan setelah diverifikasi"]
             ]},
         ], "uat-test-notes"),
-        make_section("5. Persetujuan Hasil Pengujian", [
-            {"type": "paragraph", "text": "Bagian persetujuan diisi setelah seluruh skenario yang disepakati ditinjau. Draft ini belum menyatakan aplikasi diterima."},
-            {"type": "table", "headers": ["Rekap Status", "Jumlah"], "rows": [
-                ["Sesuai", "Belum dihitung"],
-                ["Tidak sesuai", "Belum dihitung"],
-                ["Belum bisa dicoba", "Belum dihitung"],
-                ["Belum diuji", "1 template; jumlah final mengikuti test case"],
-                ["Tidak berlaku", "Belum ditentukan"],
-            ]},
-            {"type": "paragraph", "text": "Hasil akhir: Belum diputuskan (Diterima / Diterima bersyarat / Belum diterima)."},
-            {"type": "paragraph", "text": "Catatan atau syarat yang perlu diselesaikan: diisi saat review."},
-            {"type": "table", "headers": ["Peran", "Nama", "Tanggal", "Paraf atau Tanda Tangan"], "rows": [
-                ["Penguji", "Diisi", "Diisi", "Diisi"],
-                ["Pendamping dari tim", "Diisi", "Diisi", "Diisi"],
-                ["Wakil pengguna", "Diisi", "Diisi", "Diisi"],
-            ]},
-        ], "uat-approval"),
     ]
+
+    # Summary counts
+    summary_rows = []
+    if test_run_result is not None and isinstance(test_run_result.get("summary"), dict):
+        s = test_run_result.get("summary") or {}
+        summary_rows = [
+            ["Sesuai", str(s.get("passed", 0))],
+            ["Tidak sesuai", str(s.get("failed", 0))],
+            ["Belum bisa dicoba", str(s.get("blocked", 0))],
+            ["Belum dicoba", str(s.get("skipped", 0))],
+            ["Needs Review", str(s.get("needs_review", 0))],
+            ["Tidak berlaku", "0"],
+        ]
+    else:
+        summary_rows = [
+            ["Sesuai", "Belum dihitung"],
+            ["Tidak sesuai", "Belum dihitung"],
+            ["Belum bisa dicoba", "Belum dihitung"],
+            ["Belum dicoba", "1 template; jumlah final mengikuti test case"],
+            ["Needs Review", "Belum dihitung"],
+            ["Tidak berlaku", "Belum ditentukan"],
+        ]
+
+    sections.append(make_section("5. Persetujuan Hasil Pengujian", [
+        {"type": "paragraph", "text": "Bagian persetujuan diisi setelah seluruh skenario yang disepakati ditinjau. Draft ini belum menyatakan aplikasi diterima."},
+        {"type": "table", "headers": ["Rekap Status", "Jumlah"], "rows": summary_rows},
+        {"type": "paragraph", "text": "Hasil akhir: Belum diputuskan (Diterima / Diterima bersyarat / Belum diterima)."},
+        {"type": "paragraph", "text": "Catatan atau syarat yang perlu diselesaikan: diisi saat review."},
+        {"type": "table", "headers": ["Peran", "Nama", "Tanggal", "Paraf atau Tanda Tangan"], "rows": [
+            ["Penguji", "Diisi", "Diisi", "Diisi"],
+            ["Pendamping dari tim", "Diisi", "Diisi", "Diisi"],
+            ["Wakil pengguna", "Diisi", "Diisi", "Diisi"],
+        ]},
+    ], "uat-approval"))
+
     for page in pages:
-        url = page.get("page_url")
+        url = page.get("page_url") if isinstance(page, dict) else getattr(page, "page_url", None)
+        if not url and isinstance(page, dict):
+            url = page.get("url")
         evidence_id = _evidence_for_page(project.get("project_id"), url, evidence_records) if url else None
         if evidence_id:
             sections.append(make_section("Evidence observasi", [
                 {"type": "image", "evidence_id": evidence_id, "caption": f"Screenshot observasi: {url}", "alt": "Screenshot halaman yang diamati"}
             ]))
-    return sections, [
-        "Tujuan, kriteria penerimaan, dan ruang lingkup final perlu disetujui.",
-        "Skenario Guest/Member, langkah, data uji, dan expected result belum tersedia dari laporan Generic UAT.",
-        "Actual result dan status setiap test case harus diisi setelah pengujian nyata.",
-        "Status halaman pada laporan Generic UAT adalah status inspeksi, bukan bukti keberhasilan fungsi bisnis.",
-    ]
 
-
+    unverified = []
+    if test_run_result is not None:
+        unverified = [
+            "Tujuan, kriteria penerimaan, dan ruang lingkup final perlu disetujui.",
+            "Skenario Guest/Member, langkah, data uji, dan expected result sebagian perlu konfirmasi.",
+            "Bagian member harus diperbarui hanya setelah alur member diamati.",
+        ]
+    else:
+        unverified = [
+            "Tujuan, kriteria penerimaan, dan ruang lingkup final perlu disetujui.",
+            "Skenario Guest/Member, langkah, data uji, dan expected result belum tersedia dari laporan Generic UAT.",
+            "Actual result dan status setiap test case harus diisi setelah pengujian nyata.",
+            "Status halaman pada laporan Generic UAT adalah status inspeksi, bukan bukti keberhasilan fungsi bisnis.",
+        ]
+    return sections, unverified
 def _make_web_guide_sections(project, result, evidence_records):
     pages = result.get("pages") or []
+    project_name = project.get("project_name", "Belum tersedia")
+    base_url = project.get("base_url") or project.get("website_url") or project.get("web_url") or (
+        (pages[0].get("page_url") if isinstance(pages[0], dict) else getattr(pages[0], "url", None))
+        if pages else "Belum tersedia"
+    )
+    project_id = project.get("project_id")
+
+    nav_rows = []
+    seen_links = set()
+    for page in pages:
+        if isinstance(page, dict):
+            src = page.get("page_url") or page.get("url") or "-"
+            links = page.get("internal_links") or []
+        else:
+            src = getattr(page, "url", None) or getattr(page, "page_url", None) or "-"
+            links = getattr(page, "internal_links", ()) or ()
+        for link in links:
+            if link in seen_links:
+                continue
+            seen_links.add(link)
+            nav_rows.append([src, link])
+    if not nav_rows:
+        nav_rows = [["Belum ada navigasi yang diamati", "Tidak tersedia"]]
+
+    page_rows = []
+    component_rows = []
+    type_counts = {}
+    for page in pages:
+        if isinstance(page, dict):
+            url = page.get("page_url") or page.get("url") or "-"
+            title = page.get("title") or "-"
+            http_status = page.get("http_status")
+            page_type = page.get("page_type") or "unknown"
+            counts = page.get("component_counts") or {}
+        else:
+            url = getattr(page, "url", None) or getattr(page, "page_url", None) or "-"
+            title = getattr(page, "title", None) or "-"
+            http_status = getattr(page, "http_status", None)
+            page_type = getattr(page, "page_type", None) or "unknown"
+            counts = getattr(page, "component_counts", None) or {}
+        page_rows.append([url, title, page_type, _text(http_status), json.dumps(counts, sort_keys=True) if counts else "{}"])
+        type_counts[page_type] = type_counts.get(page_type, 0) + 1
+        if counts:
+            component_rows.append([url, ", ".join(f"{k}={v}" for k, v in sorted(counts.items()))])
+
+    if not page_rows:
+        page_rows = [["Belum ada halaman pada laporan", "-", "-", "-", "{}"]]
+    if not component_rows:
+        component_rows = [["Belum ada komponen yang diamati", "Tidak tersedia"]]
+
+    structure_rows = [[ptype, str(count)] for ptype, count in sorted(type_counts.items())] or [["Tidak tersedia", "0"]]
+
     sections = [
         make_section("Ruang Lingkup", [
-            {"type": "paragraph", "text": "Panduan ini merupakan kerangka User Guide Website berdasarkan halaman yang tercatat dalam laporan observasi. Deskripsi fungsi dan langkah operasional hanya dapat ditambahkan setelah diamati dan diverifikasi."},
+            {"type": "paragraph", "text": "Panduan ini disusun dari hasil Website Discovery aktual. Isi, navigasi, dan komponen didokumentasikan sebagaimana diamati; langkah operasional hanya ditulis bila dapat dibuktikan dari observasi."},
             {"type": "paragraph", "text": "Bagian pengunjung dan member dipisahkan hanya apabila alur member telah dikonfirmasi. Keberadaan autentikasi pada website tidak otomatis membuktikan seluruh fitur member."},
         ], "web-guide-scope"),
         make_section("1. Informasi Website", [
             {"type": "table", "headers": ["Informasi", "Detail"], "rows": [
-                ["Proyek", _text(project.get("project_name"))],
-                ["Alamat Website", _text(project.get("website_url") or project.get("web_url") or (pages[0].get("page_url") if pages else None))],
-                ["Sumber observasi", "Generic UAT Inspection"],
+                ["Proyek", _text(project_name)],
+                ["Alamat Website", _text(base_url)],
+                ["Jumlah halaman diamati", str(len(pages))],
+                ["Sumber observasi", "Website Discovery (Unified QA)"],
             ]},
         ], "web-guide-info"),
-        make_section("2. Halaman Pengunjung", [
-            {"type": "paragraph", "text": "Daftar berikut hanya menunjukkan halaman yang diamati. Tujuan halaman, navigasi, isi, dan instruksi penggunaan belum disimpulkan dari keberadaan elemen DOM."},
-            {"type": "table", "headers": ["URL Halaman", "HTTP", "Status Inspeksi", "Komponen Teramati"], "rows": _page_rows(pages)},
-            {"type": "paragraph", "text": "Cara penggunaan tiap halaman: menunggu eksplorasi manual dan verifikasi reviewer."},
-        ], "web-guide-guest"),
-        make_section("3. Area Member", [
-            {"type": "paragraph", "text": "Bagian ini disediakan apabila website memiliki area member yang telah diverifikasi. Saat ini langkah login, registrasi, profil, dan fitur setelah login belum dapat disusun dari laporan Generic UAT saja."},
-            {"type": "table", "headers": ["Area/Fitur", "Status Informasi"], "rows": [
-                ["Login/registrasi", "Perlu verifikasi"],
-                ["Fitur setelah login", "Belum diamati"],
-                ["Langkah penggunaan", "Belum diverifikasi"],
-            ]},
-        ], "web-guide-member"),
-        make_section("4. Catatan dan Evidence", [
+        make_section("2. Ringkasan Struktur", [
+            {"type": "paragraph", "text": "Ringkasan berikut mengelompokkan halaman berdasarkan klasifikasi konservatif dari URL dan komponen DOM."},
+            {"type": "table", "headers": ["Jenis halaman", "Jumlah"], "rows": structure_rows},
+        ], "web-guide-structure"),
+        make_section("3. Daftar Halaman", [
+            {"type": "paragraph", "text": "Daftar berikut menunjukkan halaman yang benar-benar diamati. Tujuan bisnis halaman harus dikonfirmasi sebelum dijadikan instruksi pengguna."},
+            {"type": "table", "headers": ["URL Halaman", "Judul", "Jenis", "HTTP", "Komponen"], "rows": page_rows},
+        ], "web-guide-pages"),
+        make_section("4. Navigasi dan Hubungan Halaman", [
+            {"type": "paragraph", "text": "Tautan internal yang diamati selama discovery. Tidak ada asumsi tentang urutan penggunaan."},
+            {"type": "table", "headers": ["Halaman sumber", "Tautan internal yang diamati"], "rows": nav_rows},
+        ], "web-guide-navigation"),
+        make_section("5. Komponen dan Fitur yang Ditemukan", [
+            {"type": "paragraph", "text": "Komponen berikut tercatat dari penghitungan DOM. Keberadaan komponen tidak membuktikan fungsi bisnis selesai."},
+            {"type": "table", "headers": ["URL Halaman", "Komponen teramati"], "rows": component_rows},
+        ], "web-guide-components"),
+        make_section("6. Cara Penggunaan Berdasarkan Observasi", [
+            {"type": "paragraph", "text": "Langkah operasional per fitur belum dapat ditulis dari observasi DOM saja. Panduan ini mencatat jalur navigasi yang benar-benar diamati (lihat bagian 4) dan elemen yang tersedia (bagian 5)."},
+            {"type": "paragraph", "text": "Tambahkan instruksi pengguna hanya setelah alur pengguna diverifikasi secara manual dan disetujui reviewer."},
+        ], "web-guide-usage"),
+        make_section("7. Screenshot yang Tersedia", [
             {"type": "paragraph", "text": "Screenshot hanya disertakan apabila terdaftar pada Evidence Manager dan lolos verifikasi integritas."},
         ], "web-guide-evidence"),
     ]
     for page in pages:
-        url = page.get("page_url")
-        evidence_id = _evidence_for_page(project.get("project_id"), url, evidence_records) if url else None
+        if isinstance(page, dict):
+            url = page.get("page_url") or page.get("url")
+        else:
+            url = getattr(page, "url", None) or getattr(page, "page_url", None)
+        evidence_id = _evidence_for_page(project_id, url, evidence_records) if url else None
         if evidence_id:
             sections.append(make_section("Screenshot halaman website", [
                 {"type": "image", "evidence_id": evidence_id, "caption": str(url), "alt": "Screenshot halaman website"}
@@ -250,30 +479,49 @@ def _make_cms_guide_sections(project, records):
 
 def generate_document_draft(project_id, document_type):
     """Create a conservative, template-shaped draft without inferring test outcomes."""
-    if document_type not in ("UAT", "User_Guide_Web", "User_Guide_CMS"):
+    if document_type not in ("UAT", "UAT_Web", "UAT_CMS", "User_Guide_Web", "User_Guide_CMS"):
         raise ValueError("Jenis dokumen tidak didukung.")
+    # Backward-compatible alias: legacy "UAT" is the Website UAT.
+    if document_type == "UAT":
+        document_type = "UAT_Web"
     project = get_project(project_id)
     project["project_id"] = project_id
     records = _reports(project_id)
     evidence_records = list_evidence(project_id)
     titles = {
-        "UAT": "Dokumen User Acceptance Testing",
+        "UAT_Web": "Dokumen User Acceptance Testing - Website",
+        "UAT_CMS": "Dokumen User Acceptance Testing - CMS",
         "User_Guide_Web": "Panduan Penggunaan Website",
         "User_Guide_CMS": "Panduan Penggunaan Web CMS",
     }
     title = titles[document_type]
     sources = []
     cms_source_available = False
+    target_scope = "web" if document_type.endswith("_Web") else "cms"
 
-    if document_type == "UAT":
-        report_name, result = _report_result(records, "generic_uat")
-        if result is None:
+    if document_type == "UAT_Web":
+        # Prefer actual Test Run results; fall back to Generic UAT observations.
+        # Generic UAT may be embedded in a Unified QA report, so resolve it
+        # from either source to keep page data consistent.
+        test_run_name, test_run_result = _latest_test_run(records)
+        report_name, result = _generic_uat_from_records(records)
+        if result is None and test_run_result is None:
             raise ValueError("BLOCKED: laporan Generic UAT belum tersedia. Jalankan Generic UAT Inspection terlebih dahulu.")
-        sources.append(report_name)
-        sections, unverified = _make_uat_sections(project, result, evidence_records)
+        if report_name is not None:
+            sources.append(report_name)
+        if test_run_name is not None:
+            sources.append(test_run_name)
+        if result is None:
+            result = {"pages": [], "findings": []}
+        sections, unverified = _make_uat_sections(project, result, evidence_records, test_run_result)
         status = "NEEDS_REVIEW"
+    elif document_type == "UAT_CMS":
+        sections, unverified, cms_source_available, cms_sources = _make_cms_guide_sections(project, records)
+        sources.extend(cms_sources)
+        status = "NEEDS_REVIEW" if cms_source_available else "BLOCKED"
     elif document_type == "User_Guide_Web":
-        report_name, result = _report_result(records, "generic_uat")
+        # Prefer discovery from Unified QA; fall back to Generic UAT pages.
+        report_name, result = _discovery_result(records)
         if result is None:
             raise ValueError("BLOCKED: laporan Generic UAT/observasi website belum tersedia.")
         sources.append(report_name)
@@ -289,8 +537,10 @@ def generate_document_draft(project_id, document_type):
         "project_name": project.get("project_name", project_id),
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "generation_note": "Draft berbasis sumber yang tersedia; bagian yang belum diverifikasi ditandai untuk review.",
+        "target_scope": target_scope,
         "template_reference": {
-            "UAT": "Sample-UAT.docx",
+            "UAT_Web": "Sample-UAT.docx",
+            "UAT_CMS": "Sample-UAT.docx",
             "User_Guide_Web": "Struktur panduan website; perlu eksplorasi website",
             "User_Guide_CMS": "Sample-User_Guide_CMS.docx",
         }[document_type],

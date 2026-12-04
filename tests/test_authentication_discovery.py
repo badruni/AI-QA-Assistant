@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 from core.result_status import ResultStatus
 from core.progress_tracking import ProgressReporter
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from modules.authentication_discovery import (
     _classify_auth_signals,
     inspect_authentication,
@@ -114,6 +116,92 @@ class AuthenticationSafetyTests(unittest.TestCase):
         )
         self.assertEqual(events[-1].status, "stopped")
         self.assertIn("read-only", events[-1].activity)
+
+
+class AuthenticationNegativeTests(unittest.TestCase):
+    def _config_discovery(self, url="http://127.0.0.1:8123/"):
+        config = SimpleNamespace(
+            project_id="AUTH_NEG", base_url=url,
+            max_requests_per_minute=10, stop_after_consecutive_403=3,
+        )
+        page = SimpleNamespace(url=url, status=ResultStatus.PASSED)
+        discovery = SimpleNamespace(
+            project_id="AUTH_NEG", status=ResultStatus.PASSED,
+            stopped_reason="", pages=(page,),
+        )
+        return config, discovery
+
+    def test_timeout_sets_timeout_status(self):
+        config, discovery = self._config_discovery()
+        with patch("modules.authentication_discovery.sync_playwright") as sp:
+            browser = sp.return_value.__enter__.return_value.chromium.launch.return_value
+            context = browser.new_context.return_value
+            page = context.new_page.return_value
+            page.goto.side_effect = PlaywrightTimeoutError("timeout")
+            page.title.return_value = ""
+            page.locator.return_value.inner_text.return_value = ""
+            result = inspect_authentication(config, discovery, timeout_ms=1000)
+        self.assertEqual(result.pages[0].status, ResultStatus.TIMEOUT)
+        self.assertFalse(result.completed)
+
+    def test_playwright_error_sets_blocked(self):
+        config, discovery = self._config_discovery()
+        with patch("modules.authentication_discovery.sync_playwright") as sp:
+            browser = sp.return_value.__enter__.return_value.chromium.launch.return_value
+            context = browser.new_context.return_value
+            page = context.new_page.return_value
+            page.goto.side_effect = PlaywrightError("boom")
+            result = inspect_authentication(config, discovery, timeout_ms=1000)
+        self.assertEqual(result.pages[0].status, ResultStatus.BLOCKED)
+        self.assertFalse(result.completed)
+
+    def test_multi_page_inspection(self):
+        url = "http://127.0.0.1:8123/"
+        config = SimpleNamespace(
+            project_id="AUTH_MULTI", base_url=url,
+            max_requests_per_minute=10, stop_after_consecutive_403=3,
+        )
+        pages = (
+            SimpleNamespace(url=url + "a", status=ResultStatus.PASSED),
+            SimpleNamespace(url=url + "b", status=ResultStatus.PASSED),
+        )
+        discovery = SimpleNamespace(
+            project_id="AUTH_MULTI", status=ResultStatus.PASSED,
+            stopped_reason="", pages=pages,
+        )
+        with patch("modules.authentication_discovery.sync_playwright") as sp:
+            browser = sp.return_value.__enter__.return_value.chromium.launch.return_value
+            context = browser.new_context.return_value
+            page = context.new_page.return_value
+            page.goto.return_value = None
+            page.title.return_value = "T"
+            page.locator.return_value.inner_text.return_value = "hello"
+            page.evaluate.return_value = {
+                "password_fields": 0, "otp_fields": 0, "login_forms": 0,
+                "login_text": False, "auth_url": False,
+                "social_login": [], "sso_hints": [],
+            }
+            result = inspect_authentication(config, discovery, timeout_ms=1000)
+        self.assertEqual(len(result.pages), 2)
+
+    def test_read_only_no_interaction(self):
+        config, discovery = self._config_discovery()
+        with patch("modules.authentication_discovery.sync_playwright") as sp:
+            browser = sp.return_value.__enter__.return_value.chromium.launch.return_value
+            context = browser.new_context.return_value
+            page = context.new_page.return_value
+            page.goto.return_value = None
+            page.title.return_value = "T"
+            page.locator.return_value.inner_text.return_value = ""
+            page.evaluate.return_value = {
+                "password_fields": 0, "otp_fields": 0, "login_forms": 0,
+                "login_text": False, "auth_url": False,
+                "social_login": [], "sso_hints": [],
+            }
+            inspect_authentication(config, discovery, timeout_ms=1000)
+            page.click.assert_not_called()
+            page.fill.assert_not_called()
+            page.type.assert_not_called()
 
 
 if __name__ == "__main__":

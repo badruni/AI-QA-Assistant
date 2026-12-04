@@ -3,6 +3,9 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import threading
+import sys
+import time
 from pathlib import Path
 import tempfile
 from uuid import uuid4
@@ -101,6 +104,79 @@ def _write_index_atomic(index_path, payload):
         raise
 
 
+
+
+
+_EVIDENCE_THREAD_LOCK = threading.Lock()
+
+
+def _is_windows():
+    return sys.platform == "win32"
+
+
+class EvidenceFileLock:
+    def __init__(self, evidence_dir, timeout=10.0):
+        self.evidence_dir = Path(evidence_dir)
+        self.timeout = timeout
+        self._fd = None
+        self._path = self.evidence_dir / ".evidence.lock"
+
+    def __enter__(self):
+        self.evidence_dir.mkdir(parents=True, exist_ok=True)
+        _EVIDENCE_THREAD_LOCK.acquire()
+        deadline = time.monotonic() + self.timeout
+        self._fd = os.open(str(self._path), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            if os.fstat(self._fd).st_size == 0:
+                os.write(self._fd, b"\x00")
+                os.fsync(self._fd)
+        except OSError:
+            pass
+        os.lseek(self._fd, 0, os.SEEK_SET)
+        while True:
+            try:
+                if _is_windows():
+                    import msvcrt
+                    msvcrt.locking(self._fd, msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return self
+            except (OSError, IOError):
+                if time.monotonic() >= deadline:
+                    try:
+                        os.close(self._fd)
+                    except OSError:
+                        pass
+                    self._fd = None
+                    _EVIDENCE_THREAD_LOCK.release()
+                    raise TimeoutError("Tidak dapat memperoleh lock evidence.")
+                time.sleep(0.01)
+
+    def __exit__(self, exc_type, exc, tb):
+        if self._fd is not None:
+            try:
+                if _is_windows():
+                    import msvcrt
+                    os.lseek(self._fd, 0, os.SEEK_SET)
+                    msvcrt.locking(self._fd, msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(self._fd, fcntl.LOCK_UN)
+            except (OSError, IOError):
+                pass
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
+            self._fd = None
+        try:
+            _EVIDENCE_THREAD_LOCK.release()
+        except RuntimeError:
+            pass
+        return False
+
+
 def register_evidence(
     project_id,
     file_path,
@@ -165,11 +241,12 @@ def register_evidence(
     }
 
     index_path = evidence_dir / _INDEX_NAME
-    payload = _load_index(index_path, project_id)
-    if any(item.get("evidence_id") == record["evidence_id"] for item in payload["evidence"]):
-        raise RuntimeError("Evidence ID duplikat; silakan ulangi registrasi.")
-    payload["evidence"].append(record)
-    _write_index_atomic(index_path, payload)
+    with EvidenceFileLock(evidence_dir):
+        payload = _load_index(index_path, project_id)
+        if any(item.get("evidence_id") == record["evidence_id"] for item in payload["evidence"]):
+            raise RuntimeError("Evidence ID duplikat; silakan ulangi registrasi.")
+        payload["evidence"].append(record)
+        _write_index_atomic(index_path, payload)
     return record
 
 

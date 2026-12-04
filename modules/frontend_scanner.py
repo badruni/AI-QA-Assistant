@@ -30,6 +30,8 @@ from core.result_status import ResultStatus
 from core.security import has_sensitive_url_query, sanitize_text, sanitize_url
 
 from core.data_paths import PROJECTS_DIR
+from core import findings as findings_module
+from core import finding_classifier
 
 
 def _emit_progress(progress, stage, status, activity, current=None, total=None):
@@ -130,6 +132,7 @@ class FrontendQAWorkflowResult:
     link_message: str
     stopped_reason: str = ""
     evidence_ids: tuple[str, ...] = ()
+    findings: tuple = ()
 
 
 def _classify_link(href, base_url):
@@ -1133,6 +1136,28 @@ def run_frontend_qa_workflow(
             f"Pemeriksaan tautan selesai diproses; hasil QA: {link_status.value}.",
         )
 
+    # Klasifikasi finding dari hasil scanner (opsional, non-fatal).
+    findings_list = []
+    try:
+        store = findings_module.FindingStore(config.project_dir, config.project_id)
+        ctx = finding_classifier.ClassificationContext(
+            project_id=config.project_id,
+            source=finding_classifier.FindingSource.FRONTEND_SCANNER,
+            url=config.base_url,
+            evidence_ids=tuple(evidence_ids),
+            store=store,
+        )
+        for r in image_results:
+            f = finding_classifier.classify_image_result(r, ctx)
+            if f is not None:
+                findings_list.append(f)
+        for r in link_results:
+            f = finding_classifier.classify_link_result(r, ctx)
+            if f is not None:
+                findings_list.append(f)
+    except Exception:
+        findings_list = []
+
     stage_statuses = [homepage.status]
     if image_status is not None:
         stage_statuses.append(image_status)
@@ -1151,6 +1176,7 @@ def run_frontend_qa_workflow(
         link_message,
         controller.stop_reason or "",
         evidence_ids,
+        tuple(findings_list),
     )
     terminal_status = _progress_terminal_status(
         [

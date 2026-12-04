@@ -1,0 +1,668 @@
+"""Read-only Test Execution Engine (Checkpoint U3).
+
+Executes TestCase (core/test_case_model.py) using Playwright.
+Reuse PlaywrightRequestGuard and RequestSafetyController.
+No AI, no browser state-changing actions.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import urlsplit
+
+from playwright.sync_api import (
+    Error as PlaywrightError,
+    TimeoutError as PlaywrightTimeoutError,
+    sync_playwright,
+)
+
+from core.test_case_model import (
+    TestCase, TestStep, AutomationStatus, TestStepAction,
+)
+from core.result_status import ResultStatus
+from core.request_safety import RequestSafetyController, RequestSafetyStop
+from core.playwright_request_guard import PlaywrightRequestGuard
+from core.evidence_manager import register_evidence
+from core.path_safety import resolve_project_path
+from core.data_paths import APP_ROOT
+from core.security import sanitize_text, sanitize_url
+from core.progress_tracking import emit_progress
+
+
+@dataclass(frozen=True)
+class TestStepResult:
+    step_number: int
+    action: str
+    status: str
+    message: str
+
+
+@dataclass(frozen=True)
+class TestExecutionResult:
+    execution_id: str
+    test_case_id: str
+    project_id: str
+    status: str
+    started_at: str
+    finished_at: str
+    actual_result: str
+    error_summary: str
+    evidence_ids: tuple = ()
+    executed_steps: tuple = ()
+    skipped_steps: tuple = ()
+
+
+_READ_ONLY_ACTIONS = {
+    TestStepAction.NAVIGATE.value,
+    TestStepAction.ASSERT_VISIBLE.value,
+    TestStepAction.ASSERT_TEXT.value,
+    TestStepAction.SCREENSHOT.value,
+    TestStepAction.WAIT.value,
+    TestStepAction.INSPECT.value,
+}
+
+_STATE_CHANGING_ACTIONS = {
+    TestStepAction.CLICK.value,
+    TestStepAction.FILL.value,
+    TestStepAction.CUSTOM.value,
+}
+
+
+def _is_windows():
+    return sys.platform == "win32"
+
+
+def execute_test_case(
+    test_case,
+    base_url,
+    project_dir,
+    timeout_ms=30000,
+    max_steps=100,
+    controller=None,
+    progress=None,
+    profile_dir=None,
+    headless=True,
+):
+    """Execute a single TestCase in read-only mode.
+
+    Returns TestExecutionResult. Does not raise on step failure.
+    """
+    if not isinstance(test_case, TestCase):
+        raise TypeError("test_case harus bertipe TestCase.")
+    if test_case.automation_status != AutomationStatus.EXECUTABLE:
+        now = datetime.now(timezone.utc).isoformat()
+        return TestExecutionResult(
+            execution_id=_new_execution_id(test_case.project_id),
+            test_case_id=test_case.test_case_id,
+            project_id=test_case.project_id,
+            status="skipped",
+            started_at=now,
+            finished_at=now,
+            actual_result="Test case tidak dieksekusi: automation_status bukan executable.",
+            error_summary="",
+            evidence_ids=(),
+            executed_steps=(),
+            skipped_steps=tuple(s.step_number for s in test_case.steps),
+        )
+
+    if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, int) or timeout_ms < 1000:
+        raise ValueError("timeout_ms minimal 1000 milidetik.")
+    if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1:
+        raise ValueError("max_steps harus bilangan bulat positif.")
+
+    project_id = test_case.project_id
+    controller = controller or RequestSafetyController(
+        max_requests_per_minute=10,
+        stop_after_consecutive_403=3,
+    )
+    guard = PlaywrightRequestGuard(controller, base_url)
+
+    if not guard.is_allowed_url(base_url):
+        now = datetime.now(timezone.utc).isoformat()
+        return TestExecutionResult(
+            execution_id=_new_execution_id(project_id),
+            test_case_id=test_case.test_case_id,
+            project_id=project_id,
+            status="blocked",
+            started_at=now,
+            finished_at=now,
+            actual_result="Base URL tidak diizinkan.",
+            error_summary="Origin restriction.",
+            evidence_ids=(),
+            executed_steps=(),
+            skipped_steps=tuple(s.step_number for s in test_case.steps),
+        )
+
+    started_at = datetime.now(timezone.utc).isoformat()
+    execution_id = _new_execution_id(project_id)
+
+    evidence_dir = Path(project_dir) / "evidence" / "screenshots"
+    try:
+        evidence_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        evidence_dir = None
+
+    executed_steps = []
+    skipped_steps = []
+    evidence_ids = []
+    overall_status = "passed"
+    error_summary = ""
+    stopped = False
+
+    # Pre-skip state-changing steps
+    safe_steps = []
+    for step in test_case.steps[:max_steps]:
+        if step.action.value in _STATE_CHANGING_ACTIONS:
+            skipped_steps.append(step.step_number)
+            continue
+        if step.action.value not in _READ_ONLY_ACTIONS:
+            skipped_steps.append(step.step_number)
+            continue
+        safe_steps.append(step)
+
+    with sync_playwright() as playwright:
+        context = None
+        browser = None
+        persistent = profile_dir is not None
+        try:
+            if persistent:
+                profile_path = Path(profile_dir)
+                profile_path.mkdir(parents=True, exist_ok=True)
+                try:
+                    profile_path.resolve().relative_to(APP_ROOT.resolve())
+                    raise ValueError("Browser profile tidak boleh berada di repository.")
+                except ValueError as exc:
+                    if "tidak boleh berada" in str(exc):
+                        raise
+                context = playwright.chromium.launch_persistent_context(
+                    user_data_dir=str(profile_path),
+                    headless=bool(headless),
+                    service_workers="block",
+                    viewport={"width": 1365, "height": 768},
+                )
+            else:
+                browser = playwright.chromium.launch(headless=True)
+                context = browser.new_context(
+                    service_workers="block",
+                    viewport={"width": 1365, "height": 768},
+                )
+
+            # Install the request guard before any page is used, mirroring
+            # the discovery flow; installing after page creation breaks navigation.
+            guard.install(context)
+            page = context.pages[0] if (persistent and context.pages) else context.new_page()
+
+            try:
+                for step in safe_steps:
+                    if stopped or controller.is_stopped:
+                        skipped_steps.append(step.step_number)
+                        continue
+                    step_result = _execute_step(
+                        step, page, guard, controller, base_url,
+                        timeout_ms, evidence_dir, project_id, evidence_ids,
+                        test_case.test_case_id, execution_id,
+                    )
+                    executed_steps.append(step_result)
+                    if step_result.status == "blocked":
+                        overall_status = "blocked"
+                        stopped = True
+                        error_summary = step_result.message
+                    elif step_result.status == "failed":
+                        if overall_status not in ("blocked",):
+                            overall_status = "failed"
+                        if not error_summary:
+                            error_summary = step_result.message
+                    elif step_result.status == "needs_review":
+                        if overall_status == "passed":
+                            overall_status = "needs_review"
+                        if not error_summary:
+                            error_summary = step_result.message
+            finally:
+                guard.begin_shutdown()
+                try:
+                    if context is not None:
+                        context.close()
+                except Exception:
+                    pass
+                if browser is not None:
+                    try:
+                        browser.close()
+                    except Exception:
+                        pass
+        except Exception:
+            raise
+
+    if not executed_steps and skipped_steps:
+        overall_status = "skipped"
+    elif not executed_steps:
+        # A test case without any executable step must never report success.
+        overall_status = "needs_review"
+        error_summary = "Test case tidak memiliki langkah yang dapat dieksekusi."
+    finished_at = datetime.now(timezone.utc).isoformat()
+    actual_result = _summarize(test_case, executed_steps, skipped_steps, overall_status)
+
+    return TestExecutionResult(
+        execution_id=execution_id,
+        test_case_id=test_case.test_case_id,
+        project_id=project_id,
+        status=overall_status,
+        started_at=started_at,
+        finished_at=finished_at,
+        actual_result=actual_result,
+        error_summary=error_summary,
+        evidence_ids=tuple(evidence_ids),
+        executed_steps=tuple(executed_steps),
+        skipped_steps=tuple(skipped_steps),
+    )
+
+
+def _new_execution_id(project_id):
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    return f"EX-{project_id}-{ts}-{uuid.uuid4().hex[:6]}"
+
+
+def _execute_step(step, page, guard, controller, base_url, timeout_ms, evidence_dir, project_id, evidence_ids, test_case_id="", execution_id=""):
+
+    action = step.action.value
+    target = step.target or ""
+    expected = step.expected or ""
+    value = step.value or ""
+
+    if action == TestStepAction.NAVIGATE.value:
+        url = target if target.startswith("http") else None
+        if url is None:
+            # treat target as path relative to base_url
+            if target.startswith("/"):
+                url = base_url.rstrip("/") + target
+            else:
+                url = base_url
+        if not guard.is_allowed_url(url):
+            return TestStepResult(step.step_number, action, "blocked", "URL tidak diizinkan (origin restriction).")
+        try:
+            controller.acquire()
+            response = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+            if response is None:
+                return TestStepResult(step.step_number, action, "needs_review", "Tidak ada respons HTTP.")
+            http_status = response.status
+            try:
+                controller.record_response(http_status)
+            except RequestSafetyStop as exc:
+                return TestStepResult(step.step_number, action, "blocked", str(exc))
+            if 200 <= http_status < 300:
+                return TestStepResult(step.step_number, action, "passed", f"HTTP {http_status}.")
+            if http_status in (401, 403, 429):
+                return TestStepResult(step.step_number, action, "blocked", f"Akses dibatasi (HTTP {http_status}).")
+            if http_status >= 400:
+                return TestStepResult(step.step_number, action, "failed", f"HTTP {http_status}.")
+            return TestStepResult(step.step_number, action, "needs_review", f"HTTP {http_status}.")
+        except PlaywrightTimeoutError:
+            if controller.is_stopped:
+                return TestStepResult(step.step_number, action, "blocked", controller.stop_reason or "Dihentikan oleh keamanan.")
+            return TestStepResult(step.step_number, action, "needs_review", "Timeout navigasi.")
+        except PlaywrightError as exc:
+            if controller.is_stopped:
+                return TestStepResult(step.step_number, action, "blocked", controller.stop_reason or "Dihentikan oleh keamanan.")
+            return TestStepResult(step.step_number, action, "failed", f"Navigasi gagal ({type(exc).__name__}).")
+        except RequestSafetyStop as exc:
+            return TestStepResult(step.step_number, action, "blocked", str(exc))
+
+    if action == TestStepAction.ASSERT_VISIBLE.value:
+        try:
+            visible = page.locator(target).is_visible(timeout=timeout_ms)
+        except PlaywrightError:
+            visible = False
+        if visible:
+            return TestStepResult(step.step_number, action, "passed", f"Elemen '{target}' terlihat.")
+        return TestStepResult(step.step_number, action, "failed", f"Elemen '{target}' tidak terlihat.")
+
+    if action == TestStepAction.ASSERT_TEXT.value:
+        try:
+            text = page.locator(target).inner_text(timeout=timeout_ms)
+        except PlaywrightError:
+            return TestStepResult(step.step_number, action, "failed", f"Tidak dapat membaca teks dari '{target}'.")
+        if expected and expected in (text or ""):
+            return TestStepResult(step.step_number, action, "passed", "Teks ditemukan.")
+        if expected:
+            return TestStepResult(step.step_number, action, "failed", f"Teks '{expected}' tidak ditemukan.")
+        return TestStepResult(step.step_number, action, "passed", f"Teks: {sanitize_text(text or '')[:200]}")
+
+    if action == TestStepAction.SCREENSHOT.value:
+        if evidence_dir is None:
+            return TestStepResult(step.step_number, action, "failed", "Direktori evidence tidak tersedia.")
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
+        screenshot_path = evidence_dir / f"exec_{ts}_{step.step_number:02d}.png"
+        try:
+            page.screenshot(path=str(screenshot_path), full_page=True, timeout=10000)
+        except PlaywrightError:
+            return TestStepResult(step.step_number, action, "failed", "Screenshot gagal.")
+        if not screenshot_path.is_file():
+            return TestStepResult(step.step_number, action, "failed", "File screenshot tidak dibuat.")
+        # register evidence (non-fatal)
+        try:
+            from core.evidence_manager import register_evidence
+            rec = register_evidence(
+                project_id=project_id,
+                file_path=screenshot_path,
+                evidence_type="screenshot",
+                source="test_execution_engine",
+                page_url=page.url,
+                title=f"Execution screenshot step {step.step_number}",
+                metadata={
+                    "test_case_id": test_case_id,
+                    "execution_id": execution_id,
+                    "test_step": step.step_number,
+                },
+            )
+            evidence_ids.append(rec["evidence_id"])
+            return TestStepResult(step.step_number, action, "passed", "Screenshot terdaftar.")
+        except Exception:
+            return TestStepResult(step.step_number, action, "needs_review", "Screenshot dibuat tetapi registrasi evidence gagal.")
+
+    if action == TestStepAction.WAIT.value:
+        try:
+            ms = int(value) if value else 1000
+        except ValueError:
+            ms = 1000
+        ms = max(0, min(ms, 10000))
+        try:
+            page.wait_for_timeout(ms)
+        except PlaywrightError:
+            pass
+        return TestStepResult(step.step_number, action, "passed", f"Menunggu {ms} ms.")
+
+    if action == TestStepAction.INSPECT.value:
+        return _execute_inspect(step, page, timeout_ms)
+
+    # Unsupported / state-changing
+    return TestStepResult(step.step_number, action, "skipped", "Aksi tidak didukung dalam mode read-only.")
+
+
+_INSPECT_TITLE_TARGETS = frozenset({"document.title", "title"})
+_INSPECT_IMAGE_TARGETS = frozenset({"img", "img[src]"})
+_INSPECT_LINK_TARGETS = frozenset({"a[href]"})
+
+_IMAGE_STATE_JS = """elements => elements.map(image => ({
+    src: image.currentSrc || image.src || '',
+    complete: !!image.complete,
+    width: image.naturalWidth || 0,
+    height: image.naturalHeight || 0,
+}))"""
+
+_ANCHOR_STATE_JS = """elements => elements.map(anchor => {
+    const raw = (anchor.getAttribute('href') || '').trim();
+    let kind = 'link';
+    if (!raw) {
+        kind = 'empty';
+    } else if (raw === '#') {
+        kind = 'top';
+    } else if (raw.startsWith('#')) {
+        let id = raw.slice(1);
+        try {
+            id = decodeURIComponent(id);
+        } catch (error) {
+            id = raw.slice(1);
+        }
+        const present = !!document.getElementById(id)
+            || document.getElementsByName(id).length > 0;
+        kind = present ? 'hash_ok' : 'hash_missing';
+    }
+    return {href: raw, kind: kind};
+})"""
+
+
+def _execute_inspect(step, page, timeout_ms):
+    """Read-only DOM inspection driven by the step target.
+
+    The inspection never issues a network request: it only reads state that the
+    already-executed navigation produced.
+    """
+    action = TestStepAction.INSPECT.value
+    number = step.step_number
+    target = (step.target or "").strip()
+    if not target:
+        return TestStepResult(number, action, "needs_review", "Target inspeksi kosong.")
+    try:
+        current_url = page.url or ""
+    except PlaywrightError:
+        current_url = ""
+    if not current_url or current_url == "about:blank":
+        return TestStepResult(
+            number, action, "needs_review",
+            "Halaman belum dinavigasi; langkah inspect tidak dapat dinilai.",
+        )
+
+    normalized = target.lower()
+    if normalized in _INSPECT_TITLE_TARGETS:
+        return _inspect_title(number, page)
+    if normalized in _INSPECT_IMAGE_TARGETS:
+        return _inspect_images(number, page, timeout_ms)
+    if normalized in _INSPECT_LINK_TARGETS:
+        return _inspect_anchors(number, page)
+    return _inspect_selectors(number, page, target)
+
+
+def _inspect_title(number, page):
+    action = TestStepAction.INSPECT.value
+    try:
+        title = page.title()
+    except PlaywrightError:
+        return TestStepResult(number, action, "needs_review", "Judul halaman tidak dapat dibaca.")
+    text = sanitize_text((title or "").strip())
+    if text:
+        return TestStepResult(
+            number, action, "passed", f"Judul halaman tersedia: {text[:120]}"
+        )
+    return TestStepResult(number, action, "failed", "Judul halaman kosong.")
+
+
+def _inspect_images(number, page, timeout_ms):
+    action = TestStepAction.INSPECT.value
+    load_timed_out = False
+    try:
+        page.wait_for_load_state("load", timeout=min(int(timeout_ms), 5000))
+    except PlaywrightError:
+        load_timed_out = True
+    try:
+        images = page.locator("img").evaluate_all(_IMAGE_STATE_JS)
+    except PlaywrightError:
+        return TestStepResult(number, action, "needs_review", "Status gambar tidak dapat dibaca.")
+
+    total = len(images)
+    if total == 0:
+        return TestStepResult(number, action, "needs_review", "Tidak ada elemen <img> pada halaman.")
+    broken = sum(
+        1 for image in images
+        if image.get("complete") and int(image.get("width") or 0) <= 0
+    )
+    pending = sum(1 for image in images if not image.get("complete"))
+    loaded = total - broken - pending
+    summary = (
+        f"images={total} ok={loaded} broken={broken} pending={pending}."
+    )
+    if broken:
+        return TestStepResult(number, action, "failed", f"Gambar rusak terdeteksi. {summary}")
+    if pending or load_timed_out:
+        note = " Waktu tunggu load habis." if load_timed_out else ""
+        return TestStepResult(
+            number, action, "needs_review",
+            f"Gambar belum termuat penuh.{note} {summary}",
+        )
+    return TestStepResult(number, action, "passed", f"Semua gambar termuat. {summary}")
+
+
+def _classify_anchor_href(raw, page_url):
+    """Classify an anchor href without issuing any request."""
+    href = (raw or "").strip()
+    if not href:
+        return "empty"
+    try:
+        parts = urlsplit(href)
+        page_host = urlsplit(page_url or "").netloc.lower()
+    except ValueError:
+        return "special"
+    if parts.scheme:
+        if parts.scheme.lower() in ("http", "https"):
+            target_host = parts.netloc.lower()
+            if target_host and page_host and target_host != page_host:
+                return "external"
+            return "internal"
+        return "special"
+    if parts.netloc:
+        target_host = parts.netloc.lower()
+        if page_host and target_host != page_host:
+            return "external"
+        return "internal"
+    return "internal"
+
+
+def _inspect_anchors(number, page):
+    action = TestStepAction.INSPECT.value
+    try:
+        anchors = page.locator("a[href]").evaluate_all(_ANCHOR_STATE_JS)
+        page_url = page.url or ""
+    except PlaywrightError:
+        return TestStepResult(number, action, "needs_review", "Status tautan tidak dapat dibaca.")
+
+    total = len(anchors)
+    if total == 0:
+        return TestStepResult(number, action, "needs_review", "Tidak ada tautan a[href] pada halaman.")
+
+    counts = {
+        "hash_ok": 0, "top": 0, "hash_missing": 0,
+        "empty": 0, "internal": 0, "external": 0, "special": 0,
+    }
+    for anchor in anchors:
+        kind = anchor.get("kind") or "link"
+        if kind == "link":
+            kind = _classify_anchor_href(anchor.get("href"), page_url)
+        counts[kind] = counts.get(kind, 0) + 1
+
+    summary = (
+        f"anchors={total} ok={counts['hash_ok'] + counts['top']} "
+        f"missing={counts['hash_missing']} internal={counts['internal']} "
+        f"external={counts['external']} special={counts['special']} "
+        f"empty={counts['empty']}."
+    )
+    if counts["hash_missing"]:
+        return TestStepResult(number, action, "failed", f"Anchor tanpa target. {summary}")
+    if counts["internal"] or counts["external"] or counts["special"] or counts["empty"]:
+        return TestStepResult(
+            number, action, "needs_review",
+            f"Sebagian tautan tidak diverifikasi tanpa request tambahan. {summary}",
+        )
+    return TestStepResult(
+        number, action, "passed",
+        f"Seluruh anchor memiliki target pada halaman. {summary}",
+    )
+
+
+def _inspect_selectors(number, page, target):
+    action = TestStepAction.INSPECT.value
+    selectors = [item.strip() for item in target.split(",") if item.strip()]
+    if not selectors:
+        return TestStepResult(number, action, "needs_review", "Selector inspeksi kosong.")
+
+    missing = []
+    found = []
+    for selector in selectors:
+        try:
+            count = page.locator(selector).count()
+        except PlaywrightError:
+            return TestStepResult(
+                number, action, "needs_review",
+                f"Selector tidak valid: '{sanitize_text(selector)[:80]}'.",
+            )
+        if count <= 0:
+            missing.append(selector)
+        else:
+            found.append(f"{selector}={count}")
+    if missing:
+        detail = ", ".join(found) if found else "-"
+        return TestStepResult(
+            number, action, "failed",
+            "Komponen tidak ditemukan: " + ", ".join(missing) + f". Ditemukan: {detail}.",
+        )
+    return TestStepResult(
+        number, action, "passed", "Komponen ditemukan: " + ", ".join(found) + "."
+    )
+
+
+def _summarize(test_case, executed_steps, skipped_steps, overall_status):
+    passed = sum(1 for s in executed_steps if s.status == "passed")
+    failed = sum(1 for s in executed_steps if s.status == "failed")
+    blocked = sum(1 for s in executed_steps if s.status == "blocked")
+    needs = sum(1 for s in executed_steps if s.status == "needs_review")
+    return (
+        f"Test case '{test_case.title}' selesai: "
+        f"passed={passed}, failed={failed}, blocked={blocked}, "
+        f"needs_review={needs}, skipped_steps={len(skipped_steps)}."
+    )
+
+
+def open_manual_browser_session(
+    project_id,
+    profile_dir,
+    start_url,
+    on_ready=None,
+    timeout_ms=30000,
+):
+    """Open a headed persistent browser context for authorized manual login.
+
+    Authorization is validated before navigation. The profile is stored in the
+    supplied directory (caller must place it in the project's DataRoot folder).
+    No secret is logged or returned.
+    """
+    from core.authorization_manager import validate_authorization
+
+    allowed, reason = validate_authorization(
+        project_id, start_url, required_scope=["frontend", "read_only"]
+    )
+    if not allowed:
+        raise PermissionError(
+            "Sesi browser manual diblokir: "
+            + sanitize_text(str(reason or "authorization_invalid"))
+        )
+
+    profile_path = Path(profile_dir)
+    profile_path.mkdir(parents=True, exist_ok=True)
+    try:
+        profile_path.resolve().relative_to(APP_ROOT.resolve())
+        raise ValueError("Browser profile tidak boleh berada di repository.")
+    except ValueError as exc:
+        if "tidak boleh" in str(exc):
+            raise
+
+    controller = RequestSafetyController(
+        max_requests_per_minute=10, stop_after_consecutive_403=3
+    )
+    guard = PlaywrightRequestGuard(controller, start_url)
+
+    with sync_playwright() as playwright:
+        context = playwright.chromium.launch_persistent_context(
+            user_data_dir=str(profile_path),
+            headless=False,
+            service_workers="block",
+            viewport={"width": 1365, "height": 768},
+        )
+        try:
+            guard.install(context)
+            page = context.pages[0] if context.pages else context.new_page()
+            page.goto(start_url, wait_until="domcontentloaded", timeout=timeout_ms)
+            if on_ready is not None:
+                on_ready()
+            else:
+                input("Selesai login? Tekan Enter untuk menutup sesi browser...")
+        finally:
+            guard.begin_shutdown()
+            try:
+                context.close()
+            except Exception:
+                pass

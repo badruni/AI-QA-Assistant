@@ -9,9 +9,10 @@ from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 from core.project_manager import PROJECTS_DIR, get_project, validate_project_id
+from core.security import sanitize_text
 
 
-DOCUMENT_TYPES = ("UAT", "User_Guide_Web", "User_Guide_CMS")
+DOCUMENT_TYPES = ("UAT", "UAT_Web", "UAT_CMS", "User_Guide_Web", "User_Guide_CMS")
 DOCUMENT_STATUSES = ("DRAFT", "NEEDS_REVIEW", "BLOCKED", "APPROVED")
 _DOCUMENT_ID_PATTERN = re.compile(r"^DOC-[A-Za-z0-9_-]{1,80}$")
 _SENSITIVE_PARTS = (
@@ -163,7 +164,7 @@ def _validate_status(status, allow_approved=False):
     return status
 
 
-def _prepare_version(content, status, source_summary, unverified_sections):
+def _prepare_version(content, status, source_summary, unverified_sections, resolved_unverified=None):
     if not isinstance(content, (dict, list)):
         raise ValueError("Content dokumen harus berupa object atau array JSON.")
     if not isinstance(unverified_sections, list):
@@ -173,6 +174,7 @@ def _prepare_version(content, status, source_summary, unverified_sections):
     safe_content = _safe_value(content)
     safe_sources = _safe_value(source_summary or {})
     safe_unverified = _safe_value(unverified_sections)
+    safe_resolved = _safe_value(resolved_unverified or [])
     payload = {
         "schema_version": 1,
         "status": _validate_status(status),
@@ -180,12 +182,14 @@ def _prepare_version(content, status, source_summary, unverified_sections):
         "content": safe_content,
         "source_summary": safe_sources,
         "unverified_sections": safe_unverified,
+        "resolved_unverified": safe_resolved,
     }
     payload["content_sha256"] = hashlib.sha256(
         _json_bytes({
             "content": safe_content,
             "source_summary": safe_sources,
             "unverified_sections": safe_unverified,
+            "resolved_unverified": safe_resolved,
         })
     ).hexdigest()
     return payload
@@ -199,6 +203,7 @@ def create_document(
     status="DRAFT",
     source_summary=None,
     unverified_sections=None,
+    resolved_unverified=None,
 ):
     """Create a new document and its first immutable version."""
     project_dir = _project_dir(project_id)
@@ -218,7 +223,8 @@ def create_document(
     folder.mkdir()
     try:
         version = _prepare_version(
-            content, status, source_summary, unverified_sections or []
+            content, status, source_summary,
+            unverified_sections or [], resolved_unverified or [],
         )
         version_name = "v0001.json"
         _write_new_json(folder / version_name, version)
@@ -256,17 +262,19 @@ def create_version(
     status="DRAFT",
     source_summary=None,
     unverified_sections=None,
+    resolved_unverified=None,
 ):
-    """Append a new version; existing version files are never overwritten."""
+    """Append a new version; existing version files are never overwritten.
+
+    A new version may be created from any state, so a draft can be revised
+    without first approving it. Approved versions remain immutable on disk
+    because each version is written to its own file.
+    """
     folder, manifest = _load_manifest(project_id, document_id)
-    current = manifest["versions"][-1]
-    if current["status"] != "APPROVED":
-        raise ValueError(
-            "Versi aktif harus disetujui terlebih dahulu sebelum membuat versi baru."
-        )
     version_number = max(item["version"] for item in manifest["versions"]) + 1
     version = _prepare_version(
-        content, status, source_summary, unverified_sections or []
+        content, status, source_summary,
+        unverified_sections or [], resolved_unverified or [],
     )
     version_name = f"v{version_number:04d}.json"
     _write_new_json(folder / version_name, version)
@@ -282,6 +290,42 @@ def create_version(
     manifest["updated_at"] = _now()
     _atomic_replace_json(folder / "manifest.json", manifest)
     return get_document(project_id, document_id)
+
+
+def acknowledge_unverified(project_id, document_id, reviewer, note=""):
+    """Move the current version's unverified sections to resolved_unverified.
+
+    This records an explicit reviewer acknowledgment rather than silently
+    deleting the flag, and clears unverified_sections so the document can be
+    approved when every other condition is met.
+    """
+    record = get_document(project_id, document_id)
+    manifest, version = record["manifest"], record["version"]
+    unverified = version.get("unverified_sections") or []
+    if not unverified:
+        return record
+    reviewer = sanitize_text(str(reviewer or "")).strip()
+    if not reviewer:
+        raise ValueError("Nama reviewer wajib diisi untuk acknowledgment.")
+    note = sanitize_text(str(note or "")).strip()
+    now = _now()
+    resolved = list(version.get("resolved_unverified") or [])
+    for item in unverified:
+        resolved.append({
+            "item": item,
+            "reviewer": reviewer,
+            "note": note,
+            "resolved_at": now,
+        })
+    return create_version(
+        project_id,
+        document_id,
+        content=version.get("content"),
+        status="NEEDS_REVIEW",
+        source_summary=version.get("source_summary"),
+        unverified_sections=[],
+        resolved_unverified=resolved,
+    )
 
 
 def approve_document(project_id, document_id):

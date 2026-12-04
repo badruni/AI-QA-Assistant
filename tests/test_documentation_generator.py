@@ -54,6 +54,48 @@ class DocumentationGeneratorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             generator.generate_document_draft(self.project_id, "UNKNOWN")
 
+    def test_uat_rows_show_new_generated_steps(self):
+        """T-36: documents reflect navigate + inspect title steps of new cases."""
+        from core.test_case_model import create_test_case
+
+        create_test_case(
+            project_id=self.project_id,
+            title="Page load: https://example.test/",
+            category="page_load",
+            steps=[
+                {"step_number": 1, "action": "navigate", "target": "https://example.test/"},
+                {"step_number": 2, "action": "inspect", "target": "document.title"},
+                {"step_number": 3, "action": "screenshot", "target": ""},
+            ],
+            expected_result="Halaman merespons HTTP 2xx dan judul tersedia.",
+            automation_status="executable",
+            projects_dir=self.root,
+        )
+        self.write_report("generic_uat", {"status": "Needs Review", "pages": [{
+            "page_url": "https://example.test/", "http_status": 200,
+            "status": "needs_review", "component_summary": {"buttons": 2}
+        }], "findings": []})
+        self.write_report("test_run", {
+            "status": "passed",
+            "summary": {"total": 1, "passed": 1, "failed": 0},
+            "execution_results": [{
+                "test_case_id": self._case_id(),
+                "status": "passed",
+                "actual_result": "selesai",
+                "evidence_ids": [],
+            }],
+        })
+        result = generator.generate_document_draft(self.project_id, "UAT")
+        serialized = json.dumps(result["version"]["content"])
+        self.assertIn("document.title", serialized)
+        self.assertIn("navigate", serialized)
+
+    def _case_id(self):
+        from core.test_case_model import list_test_cases
+
+        cases = list_test_cases(self.project_id, projects_dir=self.root)
+        return cases[0].test_case_id
+
 
 if __name__ == "__main__":
     unittest.main()

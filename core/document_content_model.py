@@ -10,7 +10,7 @@ from uuid import uuid4
 
 
 SCHEMA_VERSION = 1
-DOCUMENT_TYPES = ("UAT", "User_Guide_Web", "User_Guide_CMS")
+DOCUMENT_TYPES = ("UAT", "UAT_Web", "UAT_CMS", "User_Guide_Web", "User_Guide_CMS")
 PAGE_SIZES = ("A4",)
 PAGE_ORIENTATIONS = ("portrait", "landscape")
 BLOCK_TYPES = (
