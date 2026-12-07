@@ -4,6 +4,7 @@ import os
 import queue
 import subprocess
 import threading
+from dataclasses import replace
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
@@ -86,9 +87,12 @@ from modules.qa_workflow import run_unified_qa_workflow
 from core.test_run_manager import (
     create_test_run, execute_test_run, list_test_runs, get_test_run,
 )
-from core.test_case_model import list_test_cases, set_test_case_review, ReviewStatus, update_test_case, TestCaseStore
+from core.test_case_model import (
+    list_test_cases, set_test_case_review, ReviewStatus, update_test_case,
+    TestCaseStore, Confidence,
+)
 from core.test_scenario_generator import generate_test_scenarios
-from core.ai_provider import AIConfig, OllamaProvider
+from core.ai_provider import AIConfig, OllamaProvider, create_provider
 from core.ai_scenario_generator import generate_ai_scenarios, generate_hybrid_scenarios
 from modules.ai_scenario_enhancer import AIScenarioEnhancer, AIScenarioEnhancerConfig
 
@@ -1428,7 +1432,7 @@ def run_ai_scenario_menu(active_project_id):
         print("     AI SCENARIO GENERATOR")
         print("================================")
         print("Sumber data :", reports[0].name)
-        print("Halaman     :", len(discovery.get("pages") or []))
+        print("Halaman     :", len(discovery.pages or []))
         print("Model lokal :", os.environ.get("AI_QA_AI_MODEL", "llama3.2:1b"))
         print("1. Rule-based (tanpa AI)")
         print("2. AI-assisted (Ollama lokal)")
@@ -1476,65 +1480,74 @@ def run_ai_scenario_menu(active_project_id):
         else:
             output = generate_hybrid_scenarios(**common, provider=provider, config=ai_config)
 
-        # M4: AI Scenario Enhancement - enhance rule-based scenarios with AI narration
-        # This runs after scenario generation in all modes when AI is enabled.
-        # Converts TestCase objects to dicts for the enhancer, then back.
+        # M4: AI Scenario Enhancement - enhance generated scenarios with AI narration.
+        # Enhancement is additive: original steps, status, and review state are kept.
         ai_enhanced = False
         if ai_config and ai_config.enabled:
             try:
                 from core.ai_provider import AIConfig as AIProviderConfig
+
                 enhancer_cfg = AIScenarioEnhancerConfig.from_env()
-                # Check if provider is available
-                provider_check = create_provider(AIProviderConfig(enabled=True, provider=enhancer_cfg.provider, endpoint=enhancer_cfg.endpoint, model=enhancer_cfg.model))
+                provider_check = create_provider(AIProviderConfig(
+                    enabled=True,
+                    provider=enhancer_cfg.provider,
+                    endpoint=enhancer_cfg.endpoint,
+                    model=enhancer_cfg.model,
+                ))
                 if provider_check.is_available():
                     enhancer = AIScenarioEnhancer(enhancer_cfg)
-                    # Convert TestCase objects to dicts for the enhancer
                     scenarios_to_enhance = []
-                    for tc in output.get("test_cases", []):
-                        d = tc.to_dict() if hasattr(tc, 'to_dict') else dict(tc)
-                        # Ensure required keys for enhancer
-                        if 'title' in d or 'description' in d:
-                            scenarios_to_enhance.append(d)
+                    for test_case in output.get("test_cases", []):
+                        item = (
+                            test_case.to_dict()
+                            if hasattr(test_case, "to_dict")
+                            else dict(test_case)
+                        )
+                        if "title" in item or "description" in item:
+                            scenarios_to_enhance.append(item)
                     if scenarios_to_enhance:
                         enhanced_result = enhancer.enhance_scenarios(scenarios_to_enhance)
-                        # Convert enhanced dicts back to TestCase objects
-                        enhanced_tc = []
-                        for i, e in enumerate(enhanced_result.enhanced_scenarios):
-                            # Merge AI enhancement notes into the existing test case
-                            if i < len(output["test_cases"]):
-                                orig_tc = output["test_cases"][i]
-                                # Preserve all original TestCase fields, override with enhancement notes
-                                new_tc = orig_tc.to_dict() if hasattr(orig_tc, 'to_dict') else dict(orig_tc)
-                                # Apply AI enhancement notes
-                                new_tc["enhancement_notes"] = e.get("enhancement_notes", "")
-                                new_tc["ai_confidence"] = e.get("ai_confidence", "low")
-                                new_tc["ai_requires_review"] = True  # ALWAYS True
-                                new_tc["ai_source"] = e.get("ai_source", "ollama")
-                                # Merge any additional AI observations
-                                if "ai_observations" in e:
-                                    new_tc["ai_observations"] = e["ai_observations"]
-                                # Reconstruct TestCase
-                                try:
-                                    rebuilt = TestCase(**new_tc)
-                                    enhanced_tc.append(rebuilt)
-                                except Exception:
-                                    # Fallback: keep original with notes added
-                                    orig_tc.enhancement_notes = e.get("enhancement_notes", "")
-                                    orig_tc.ai_requires_review = True
-                                    enhanced_tc.append(orig_tc)
-                            else:
-                                enhanced_tc.append(e)
-                        output["test_cases"] = enhanced_tc
-                        ai_enhanced = True
-                    else:
-                        # Provider not available - deterministic fallback
-                        ai_enhanced = False
-                else:
-                    # Provider not available - deterministic fallback
-                    ai_enhanced = False
-            except Exception as e:
-                logger.warning(f"AI scenario enhancement failed: {e}")
-                # Continue without enhancement - fallback to original scenarios
+                        originals = list(output.get("test_cases", []))
+                        enhanced_cases = list(originals)
+                        applied = 0
+                        for index, item in enumerate(enhanced_result.enhanced_scenarios):
+                            if index >= len(originals):
+                                break
+                            original = originals[index]
+                            notes = sanitize_text(
+                                str(item.get("enhancement_notes") or "")
+                            ).strip()
+                            observations = item.get("ai_observations")
+                            if observations:
+                                extra = sanitize_text(str(observations)).strip()
+                                if extra:
+                                    notes = (notes + " " + extra).strip()
+                            description = original.description
+                            if notes and notes not in description:
+                                description = (
+                                    description + " | Catatan AI: " + notes
+                                )[:1000]
+                            try:
+                                confidence = Confidence(
+                                    str(item.get("ai_confidence", "")).lower()
+                                )
+                            except (TypeError, ValueError):
+                                confidence = original.confidence
+                            enhanced_cases[index] = replace(
+                                original,
+                                description=description,
+                                confidence=confidence,
+                            )
+                            applied += 1
+                        if applied:
+                            output["test_cases"] = enhanced_cases
+                            ai_enhanced = True
+            except Exception as error:
+                log_warning(
+                    "AI Scenario Enhancement",
+                    "Peningkatan narasi AI dilewati: "
+                    + sanitize_text(str(error))[:200],
+                )
                 ai_enhanced = False
 
         

@@ -43,7 +43,29 @@ _PAGES = {
         "<title>Images</title><img src='/pixel.png' alt='ok'>"
         "<img src='/missing.png' alt='bad'>"
     ),
+    "/img-invalid": (
+        "<title>Images</title><img src='/pixel.png' alt='ok'>"
+        "<img src='/invalid.png' alt='bad'>"
+    ),
+    "/img-dropped": (
+        "<title>Images</title><img src='/broken-transport.png' alt='drop'>"
+        "<img src='/pixel.png' alt='ok'>"
+    ),
+    "/img-mixed": (
+        "<title>Images</title><img src='/pixel.png' alt='ok'>"
+        "<img src='/missing.png' alt='404'>"
+        "<img src='/invalid.png' alt='bad'>"
+    ),
+    "/img-with-missing-css": (
+        "<title>Images</title><link rel='stylesheet' href='/missing.css'>"
+        "<img src='/pixel.png' alt='ok'>"
+    ),
     "/img-none": "<title>No images</title><p>text</p>",
+    "/img-no-src": (
+        "<title>Images</title><img src='/pixel.png' alt='ok'>"
+        "<img id='modalImage' alt='preview'>"
+    ),
+    "/img-only-no-src": "<title>Images</title><img id='modalImage' alt='preview'>",
     "/anchor-ok": (
         "<title>Anchors</title><a href='#section'>go</a>"
         "<a href='#'>top</a><div id='section'>x</div>"
@@ -70,14 +92,30 @@ class TestExecutionEngine(unittest.TestCase):
                 path = urlsplit(self.path).path
                 with TestExecutionEngine.lock:
                     TestExecutionEngine.hits[path] = TestExecutionEngine.hits.get(path, 0) + 1
+                if path == "/broken-transport.png":
+                    # Simulate a transport failure: answer without any HTTP
+                    # response so the browser reports a failed request.
+                    try:
+                        self.wfile.write(b"NOT HTTP\r\n\r\n")
+                    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                        pass
+                    return
                 content_type = "text/html"
                 if path == "/pixel.png":
                     status = 200
                     payload = _TINY_PNG
                     content_type = "image/png"
+                elif path == "/invalid.png":
+                    status = 200
+                    payload = b"This is not a valid PNG"
+                    content_type = "image/png"
                 elif path == "/missing.png":
                     status = 404
                     payload = b""
+                elif path == "/missing.css":
+                    status = 404
+                    payload = b""
+                    content_type = "text/css"
                 elif path == "/forbidden":
                     status = 403
                     payload = b"<title>Forbidden</title>"
@@ -98,7 +136,12 @@ class TestExecutionEngine(unittest.TestCase):
                 self.send_response(status)
                 self.send_header("Content-Type", content_type)
                 self.end_headers()
-                self.wfile.write(payload)
+                try:
+                    self.wfile.write(payload)
+                except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                    # The browser may close an in-flight connection while a
+                    # page is torn down; that is not a fixture failure.
+                    pass
 
             def log_message(self, fmt, *args):
                 pass
@@ -314,6 +357,73 @@ class TestExecutionEngine(unittest.TestCase):
         res = self._inspect("/img-none", "img")
         self.assertEqual(res.status, "needs_review")
         self.assertIn("tidak ada elemen", res.error_summary.lower())
+
+    def test_image_http_200_undecodable_still_failed(self):
+        """T-06b: HTTP 200 with undecodable content remains a failure."""
+        res = self._inspect("/img-invalid", "img")
+        self.assertEqual(res.status, "failed")
+        self.assertIn("broken=1", res.error_summary)
+        self.assertIn("ok=1", res.error_summary)
+
+    def test_image_request_without_response_needs_review(self):
+        """T-06c: a dropped image request is unverified, never a fake failure."""
+        res = self._inspect("/img-dropped", "img")
+        self.assertEqual(res.status, "needs_review")
+        self.assertNotIn("Gambar rusak terdeteksi", res.error_summary)
+        self.assertIn("broken=0", res.error_summary)
+        self.assertIn("unverified=1", res.error_summary)
+        self.assertIn("ok=1", res.error_summary)
+        self.assertIn("tidak dapat diverifikasi", res.error_summary.lower())
+
+    def test_multiple_images_classified_independently(self):
+        """T-06d: each image is classified from its own evidence."""
+        res = self._inspect("/img-mixed", "img")
+        self.assertEqual(res.status, "failed")
+        self.assertIn("images=3", res.error_summary)
+        self.assertIn("ok=1", res.error_summary)
+        self.assertIn("broken=2", res.error_summary)
+
+    def test_non_image_response_not_attributed_to_images(self):
+        """T-06e: a failed stylesheet must not be counted as a broken image."""
+        res = self._inspect("/img-with-missing-css", "img")
+        self.assertEqual(res.status, "passed")
+        self.assertIn("ok=1", res.executed_steps[1].message)
+        self.assertIn("broken=0", res.executed_steps[1].message)
+
+    def test_image_state_does_not_leak_between_navigations(self):
+        """T-06f: each navigation reclassifies images from its own responses."""
+        steps = [
+            TestStep(step_number=1, action="navigate", target="/img-broken"),
+            TestStep(step_number=2, action="inspect", target="img"),
+            TestStep(step_number=3, action="navigate", target="/img-ok"),
+            TestStep(step_number=4, action="inspect", target="img"),
+        ]
+        res = self._run_steps(steps)
+        self.assertEqual(res.executed_steps[1].status, "failed")
+        self.assertEqual(res.executed_steps[3].status, "passed")
+
+    def test_image_state_does_not_leak_between_executions(self):
+        """T-06g: a later execution never inherits image state."""
+        first = self._inspect("/img-mixed", "img")
+        second = self._inspect("/img-ok", "img")
+        self.assertEqual(first.status, "failed")
+        self.assertEqual(second.status, "passed")
+        self.assertIn("unverified=0", second.executed_steps[1].message)
+
+    def test_image_without_src_is_not_unverified(self):
+        """T-06h: a placeholder <img> without src must not block a pass."""
+        res = self._inspect("/img-no-src", "img")
+        self.assertEqual(res.status, "passed")
+        self.assertIn("images=1", res.executed_steps[1].message)
+        self.assertIn("ok=1", res.executed_steps[1].message)
+        self.assertIn("unverified=0", res.executed_steps[1].message)
+        self.assertIn("without_src=1", res.executed_steps[1].message)
+
+    def test_image_only_without_src_needs_review(self):
+        """T-06i: a page that only has placeholders cannot be judged."""
+        res = self._inspect("/img-only-no-src", "img")
+        self.assertEqual(res.status, "needs_review")
+        self.assertIn("tanpa sumber", res.error_summary.lower())
 
     def test_anchor_inspection_valid_passed(self):
         """T-09: hash anchors that resolve on-page pass."""

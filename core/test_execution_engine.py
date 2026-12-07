@@ -200,6 +200,11 @@ def execute_test_case(
             guard.install(context)
             page = context.pages[0] if (persistent and context.pages) else context.new_page()
 
+            # Observe image responses for the whole execution so an inspect
+            # step can tell a dropped request apart from a broken image.
+            image_monitor = _ImageResponseMonitor()
+            image_monitor.attach(page)
+
             try:
                 for step in safe_steps:
                     if stopped or controller.is_stopped:
@@ -209,6 +214,7 @@ def execute_test_case(
                         step, page, guard, controller, base_url,
                         timeout_ms, evidence_dir, project_id, evidence_ids,
                         test_case.test_case_id, execution_id,
+                        image_monitor=image_monitor,
                     )
                     executed_steps.append(step_result)
                     if step_result.status == "blocked":
@@ -269,7 +275,7 @@ def _new_execution_id(project_id):
     return f"EX-{project_id}-{ts}-{uuid.uuid4().hex[:6]}"
 
 
-def _execute_step(step, page, guard, controller, base_url, timeout_ms, evidence_dir, project_id, evidence_ids, test_case_id="", execution_id=""):
+def _execute_step(step, page, guard, controller, base_url, timeout_ms, evidence_dir, project_id, evidence_ids, test_case_id="", execution_id="", image_monitor=None):
 
     action = step.action.value
     target = step.target or ""
@@ -277,6 +283,10 @@ def _execute_step(step, page, guard, controller, base_url, timeout_ms, evidence_
     value = step.value or ""
 
     if action == TestStepAction.NAVIGATE.value:
+        if image_monitor is not None:
+            # Reset before navigation so image outcomes are never attributed
+            # to a previous page load in the same execution.
+            image_monitor.reset()
         url = target if target.startswith("http") else None
         if url is None:
             # treat target as path relative to base_url
@@ -379,7 +389,7 @@ def _execute_step(step, page, guard, controller, base_url, timeout_ms, evidence_
         return TestStepResult(step.step_number, action, "passed", f"Menunggu {ms} ms.")
 
     if action == TestStepAction.INSPECT.value:
-        return _execute_inspect(step, page, timeout_ms)
+        return _execute_inspect(step, page, timeout_ms, image_monitor)
 
     # Unsupported / state-changing
     return TestStepResult(step.step_number, action, "skipped", "Aksi tidak didukung dalam mode read-only.")
@@ -391,6 +401,7 @@ _INSPECT_LINK_TARGETS = frozenset({"a[href]"})
 
 _IMAGE_STATE_JS = """elements => elements.map(image => ({
     src: image.currentSrc || image.src || '',
+    has_srcset: !!image.srcset,
     complete: !!image.complete,
     width: image.naturalWidth || 0,
     height: image.naturalHeight || 0,
@@ -418,7 +429,98 @@ _ANCHOR_STATE_JS = """elements => elements.map(anchor => {
 })"""
 
 
-def _execute_inspect(step, page, timeout_ms):
+def _normalize_resource_url(url):
+    """Return a comparison key for a resource URL.
+
+    Fragments and default ports are ignored so an ``<img>`` URL reported by the
+    DOM matches the URL reported by the page response event.
+    """
+    if not isinstance(url, str) or not url:
+        return ""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return url
+    if not parts.scheme or not parts.netloc:
+        return url
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower()
+    if (
+        port is None
+        or (scheme == "http" and port == 80)
+        or (scheme == "https" and port == 443)
+    ):
+        netloc = host
+    else:
+        netloc = f"{host}:{port}"
+    path = parts.path or "/"
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{scheme}://{netloc}{path}{query}"
+
+
+class _ImageResponseMonitor:
+    """Collect image HTTP statuses and transport failures for one execution.
+
+    The engine attaches the ``response`` and ``requestfailed`` listeners before
+    the first navigation and resets them before every navigation, so an image
+    outcome can never be attributed to a previous page load. Only ``image``
+    resources are tracked; documents, scripts, styles and other resources are
+    ignored so they cannot be mistaken for an ``<img>`` result. The listeners
+    live on a page that is closed at the end of the execution, so no state
+    leaks into the next test case or test run.
+    """
+
+    def __init__(self):
+        self._statuses = {}
+        self._failed = set()
+        self._attached = False
+
+    def attach(self, page):
+        if self._attached:
+            return
+        page.on("response", self._on_response)
+        page.on("requestfailed", self._on_request_failed)
+        self._attached = True
+
+    def reset(self):
+        self._statuses.clear()
+        self._failed.clear()
+
+    def status_for(self, url):
+        """Return the observed HTTP status for an image URL, or None."""
+        return self._statuses.get(_normalize_resource_url(url))
+
+    def failed_without_response(self, url):
+        """True when the image request failed before any HTTP response."""
+        key = _normalize_resource_url(url)
+        return key in self._failed and key not in self._statuses
+
+    @staticmethod
+    def _resource_type(request):
+        try:
+            return getattr(request, "resource_type", None)
+        except Exception:
+            return None
+
+    def _on_response(self, response):
+        try:
+            if self._resource_type(response.request) != "image":
+                return
+            self._statuses[_normalize_resource_url(response.url)] = int(response.status)
+        except Exception:
+            return
+
+    def _on_request_failed(self, request):
+        try:
+            if self._resource_type(request) != "image":
+                return
+            self._failed.add(_normalize_resource_url(request.url))
+        except Exception:
+            return
+
+
+def _execute_inspect(step, page, timeout_ms, image_monitor=None):
     """Read-only DOM inspection driven by the step target.
 
     The inspection never issues a network request: it only reads state that the
@@ -443,7 +545,7 @@ def _execute_inspect(step, page, timeout_ms):
     if normalized in _INSPECT_TITLE_TARGETS:
         return _inspect_title(number, page)
     if normalized in _INSPECT_IMAGE_TARGETS:
-        return _inspect_images(number, page, timeout_ms)
+        return _inspect_images(number, page, timeout_ms, image_monitor)
     if normalized in _INSPECT_LINK_TARGETS:
         return _inspect_anchors(number, page)
     return _inspect_selectors(number, page, target)
@@ -463,7 +565,7 @@ def _inspect_title(number, page):
     return TestStepResult(number, action, "failed", "Judul halaman kosong.")
 
 
-def _inspect_images(number, page, timeout_ms):
+def _inspect_images(number, page, timeout_ms, image_monitor=None):
     action = TestStepAction.INSPECT.value
     load_timed_out = False
     try:
@@ -478,18 +580,72 @@ def _inspect_images(number, page, timeout_ms):
     total = len(images)
     if total == 0:
         return TestStepResult(number, action, "needs_review", "Tidak ada elemen <img> pada halaman.")
-    broken = sum(
-        1 for image in images
-        if image.get("complete") and int(image.get("width") or 0) <= 0
-    )
-    pending = sum(1 for image in images if not image.get("complete"))
-    loaded = total - broken - pending
+    # An <img> without a declared source is a placeholder, not a broken or
+    # unverified image. The frontend scanner already ignores those elements.
+    images = [
+        image
+        for image in images
+        if (image.get("src") or "").strip() or image.get("has_srcset")
+    ]
+    without_src = total - len(images)
+    if not images:
+        return TestStepResult(
+            number, action, "needs_review",
+            f"Tidak ada elemen <img> dengan sumber (src) pada halaman; "
+            f"{without_src} elemen tanpa sumber.",
+        )
+    total = len(images)
+    counts = {"ok": 0, "broken": 0, "unverified": 0, "pending": 0}
+    transport_failures = 0
+    for image in images:
+        url = image.get("src") or ""
+        width = int(image.get("width") or 0)
+        complete = bool(image.get("complete"))
+        http_status = image_monitor.status_for(url) if image_monitor is not None else None
+
+        if http_status is not None and http_status >= 400:
+            # An HTTP error is direct evidence that the image did not load.
+            counts["broken"] += 1
+        elif complete and width > 0:
+            # A decoded image is positive evidence, even when no response was
+            # observed (for example a memory-cache hit).
+            counts["ok"] += 1
+        elif not complete:
+            counts["pending"] += 1
+        elif http_status is not None and 200 <= http_status < 300:
+            # HTTP success but the browser could not decode the payload.
+            counts["broken"] += 1
+        else:
+            # complete, zero natural width and no usable HTTP response: a
+            # dropped or aborted request is not evidence of a broken image.
+            counts["unverified"] += 1
+            if (
+                http_status is None
+                and image_monitor is not None
+                and image_monitor.failed_without_response(url)
+            ):
+                transport_failures += 1
+
     summary = (
-        f"images={total} ok={loaded} broken={broken} pending={pending}."
+        f"images={total} ok={counts['ok']} broken={counts['broken']} "
+        f"unverified={counts['unverified']} pending={counts['pending']}"
+        + (f" without_src={without_src}" if without_src else "")
+        + "."
     )
-    if broken:
+    if counts["broken"]:
         return TestStepResult(number, action, "failed", f"Gambar rusak terdeteksi. {summary}")
-    if pending or load_timed_out:
+    if counts["unverified"]:
+        note = " Waktu tunggu load habis." if load_timed_out else ""
+        detail = (
+            f" {transport_failures} request gambar gagal tanpa respons HTTP."
+            if transport_failures
+            else ""
+        )
+        return TestStepResult(
+            number, action, "needs_review",
+            f"Sebagian gambar tidak dapat diverifikasi tanpa respons HTTP.{note}{detail} {summary}",
+        )
+    if counts["pending"] or load_timed_out:
         note = " Waktu tunggu load habis." if load_timed_out else ""
         return TestStepResult(
             number, action, "needs_review",
