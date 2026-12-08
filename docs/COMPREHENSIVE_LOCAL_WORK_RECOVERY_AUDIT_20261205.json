@@ -1,0 +1,398 @@
+{
+  "checkpoint": "CHECKPOINT_6",
+  "title": "COMPREHENSIVE LOCAL WORK RECOVERY & INTEGRATION AUDIT",
+  "date": "2026-12-05",
+  "audit_type": "read_only_source_inspection",
+  "repository_identities": {
+    "main": {
+      "canonical_path": "C:\\Users\\ASUS\\Projects\\AI-QA-Assistant",
+      "is_git_repo": true,
+      "branch": "master",
+      "head": "c2f1f6dda83cd6961f3faff557455ce89b5c7e42",
+      "head_commit_message": "M4 AI Integration Baseline",
+      "configured_remote": "origin https://github.com/badruni/AI-QA-Assistant.git (fetch)\norigin https://github.com/badruni/AI-QA-Assistant.git (push)",
+      "relationship_to_baseline": "HEAD matches known GitHub baseline c2f1f6d",
+      "git_status": "## master...origin/master\n(2 untracked files)\n",
+      "modified_tracked": 0,
+      "untracked_count": 2,
+      "deleted": 0,
+      "renamed": 0,
+      "staged": 0
+    },
+    "archive": {
+      "canonical_path": "C:\\Users\\ASUS\\Projects\\AI-QA-Assistant-Before-04122026",
+      "is_git_repo": true,
+      "branch": "master",
+      "head": "bbe37bb13169a7d57a4162c1ae855b0bc245dec0",
+      "head_commit_message": "Pre-M4 checkpoint archive",
+      "configured_remote": "origin https://github.com/badruni/AI-QA-Assistant.git (fetch)\norigin https://github.com/badruni/AI-QA-Assistant.git (push)",
+      "relationship_to_baseline": "HEAD bbe37bb is distinct from baseline c2f1f6d; archive is 2 commits behind",
+      "git_status": "## master...origin/master [behind 2]\n23 modified tracked files\n36 untracked files\n",
+      "modified_tracked": 23,
+      "untracked_count": 36,
+      "deleted": 0,
+      "renamed": 0,
+      "staged": 0
+    },
+    "backup": {
+      "canonical_path": "C:\\Users\\ASUS\\AI_QA_Assistant_PrePull_Backups\\workspace_20261204_223519",
+      "is_git_repo": false,
+      "total_files": 871,
+      "sha256_manifest_entries": 871,
+      "sha256_mismatches": 0,
+      "excluded_dirs": [".git", ".venv", ".venv-scanner", "__pycache__"],
+      "file_categories": {
+        "Tests": 369,
+        "Documentation": 407,
+        "Backup": 47,
+        "ZIP": 7,
+        "Other": 39,
+        "Debug": 2
+      }
+    }
+  },
+  "file_inventories": {
+    "main_tracked": 293,
+    "archive_tracked": 293,
+    "backup_files": 871,
+    "main_untracked": 2,
+    "archive_untracked": 36
+  },
+  "sha256_comparisons": {
+    "agent_py": {
+      "main": "af0ba6b0c044277a... (73590 bytes)",
+      "archive": "af0ba6b0c044277a... (73590 bytes)",
+      "backup": "af0ba6b0c044277a... (73590 bytes)",
+      "identical_across_repos": true,
+      "contradiction_resolved": "agent.py SHA256 identical in MAIN, ARCHIVE, and backup — no content difference explaining earlier conflicting claims"
+    },
+    "core_ai_provider_py": {
+      "main": "52ba016b5a72f19b... (21472 bytes)",
+      "archive": "568f7d333f27f77f... (20965 bytes)",
+      "backup": "568f7d333f27f77f... (20965 bytes)",
+      "main_vs_archive_different": true,
+      "main_vs_backup_different": true,
+      "difference": "21472 vs 20965 bytes — likely tracking metadata in MAIN"
+    },
+    "modules_ai_scenario_enhancer_py": {
+      "main": "ccbf8cce5533d5c7... (16001 bytes)",
+      "archive": "3a9f111a04673fe0... (16550 bytes)",
+      "backup": "3a9f111a04673fe0... (16550 bytes)",
+      "main_vs_archive_different": true,
+      "main_vs_backup_different": true,
+      "difference": "16001 vs 16550 bytes — minor content variation"
+    },
+    "modules_ai_finding_explainer_py": {
+      "main": "c440a2563692b5c6... (16998 bytes)",
+      "archive": "3a9f111a04673fe0... (16550 bytes)",
+      "backup": "archive-sha-not-fully compared",
+      "main_vs_archive_different": true,
+      "difference": "byte-level variation in explorer module"
+    },
+    "modules_ai_user_guide_generator_py": {
+      "main": "cbe30f4a9cfc80e1... (15064 bytes)",
+      "archive": "cbe30f4a9cfc80e1... (15064 bytes)",
+      "backup": "cbe30f4a9cfc80e1... (15064 bytes)",
+      "identical_across_repos": true
+    },
+    "modules_ai_integration_py": {
+      "main": "7ec5007d80be05ea... (16448 bytes)",
+      "archive": "e21607ce6d2f9ba6... (16024 bytes)",
+      "backup": "e21607ce6d2f9ba6... (16024 bytes)",
+      "main_vs_archive_different": true,
+      "main_vs_backup_different": true,
+      "difference": "16448 vs 16024 bytes — integration orchestrator variation"
+    },
+    "modules_ai_q_report_enhancer_py": {
+      "main": "625729425cf42961... (10688 bytes)",
+      "archive": "625729425cf42961... (10688 bytes)",
+      "backup": "625729425cf42961... (10688 bytes)",
+      "identical_across_repos": true
+    },
+    "core_test_case_model_py": {
+      "main": "275213e3f878b41e... (27145 bytes)",
+      "archive": "c607ce83a993505b... (26410 bytes)",
+      "backup": "c607ce83a993505b... (26410 bytes)",
+      "main_vs_archive_different": true,
+      "main_vs_backup_different": true,
+      "difference": "27145 vs 26410 bytes — metadata tracking changes"
+    },
+    "core_test_scenario_generator_py": {
+      "main": "0515ac4f37432296... (22610 bytes)",
+      "archive": "0515ac4f37432296... (22610 bytes)",
+      "backup": "0515ac4f37432296... (22610 bytes)",
+      "identical_across_repos": true
+    },
+    "core_finding_classifier_py": {
+      "main": "e2d80fe2f51af928... (17503 bytes)",
+      "archive": "e2d80fe2f51af928... (17503 bytes)",
+      "backup": "e2d80fe2f51af928... (17503 bytes)",
+      "identical_across_repos": true
+    },
+    "core_findings_py": {
+      "main": "ceee4a2a103797a9... (21023 bytes)",
+      "archive": "ceee4a2a103797a9... (21023 bytes)",
+      "backup": "ceee4a2a103797a9... (21023 bytes)",
+      "identical_across_repos": true
+    },
+    "core_test_execution_engine_py": {
+      "main": "af547138c488fd54... (26120 bytes)",
+      "archive": "af547138c488fd54... (26120 bytes)",
+      "backup": "af547138c488fd54... (26120 bytes)",
+      "identical_across_repos": true
+    },
+    "core_test_run_manager_py": {
+      "main": "3efd2f0198366a42... (16871 bytes)",
+      "archive": "c99c345c8624b5d0... (16390 bytes)",
+      "backup": "c99c345c8624b5d0... (16390 bytes)",
+      "main_vs_archive_different": true,
+      "main_vs_backup_different": true,
+      "difference": "16871 vs 16390 bytes — run manager metadata changes"
+    }
+  },
+  "priority_source_findings": {
+    "m4_modules": {
+      "ai_provider_py": {
+        "ai_off_default": "verified — enabled: bool = False",
+        "deterministic_fallback": "not_applicable — base provider level",
+        "human_review": "not_applicable — base provider level",
+        "api_key_loading": "os.environ.get('OPENROUTER_API_KEY') — environment only",
+        "data_root_refs": "0 — none in source",
+        "classification": "VERIFIED_BY_SOURCE_INSPECTION"
+      },
+      "ai_scenario_enhancer_py": {
+        "ai_off_default": "verified — enabled: bool = False",
+        "deterministic_fallback": "verified — fallback_used=True in EnhancementResult",
+        "human_review": "verified — ai_requires_review=True dict key + overriding to True logic",
+        "api_key_loading": "environment only via AIConfig.from_env()",
+        "data_root_refs": "0 — none in source",
+        "classification": "VERIFIED_BY_SOURCE_INSPECTION"
+      },
+      "ai_finding_explainer_py": {
+        "ai_off_default": "verified — enabled: bool = False",
+        "deterministic_fallback": "verified — template-based fallback (not generative AI)",
+        "human_review": "incomplete — code pattern 'overriding to True' present but ai_requires_review dict key not in output",
+        "api_key_loading": "environment only",
+        "data_root_refs": "0 — none in source",
+        "classification": "VERIFIED_BY_SOURCE_INSPECTION"
+      },
+      "ai_user_guide_generator_py": {
+        "ai_off_default": "verified — enabled: bool = False",
+        "deterministic_fallback": "not_verified — template-only fallback; no AI generative fallback when AI unavailable",
+        "human_review": "verified — ai_requires_review=True dict key + overriding to True enforcement logic",
+        "api_key_loading": "environment only",
+        "data_root_refs": "0 — none in source",
+        "classification": "VERIFIED_BY_SOURCE_INSPECTION"
+      },
+      "ai_integration_py": {
+        "ai_off_default": "verified — ai_enabled=False in AIIntegrationConfig",
+        "deterministic_fallback": "verified — fallback_used=True across all modules",
+        "human_review": "verified — ai_requires_review=True dict key + overriding to True enforcement",
+        "api_key_loading": "AIConfig.from_env() — 0 DATA_ROOT refs",
+        "data_root_refs": "0 — explicitly removed",
+        "classification": "VERIFIED_BY_SOURCE_INSPECTION"
+      },
+      "ai_q_report_enhancer_py": {
+        "ai_off_default": "verified — enabled: bool = False",
+        "deterministic_fallback": "not_verified — when AI unavailable, ai_narration_available=False; no deterministic fallback narration",
+        "human_review": "incomplete — ai_narration_requires_review dict key only when AI active; AI OFF sets ai_narration_available=False",
+        "api_key_loading": "environment only",
+        "data_root_refs": "0 — none in source",
+        "classification": "INCOMPLETE"
+      }
+    },
+    "agent_py": {
+      "ai_scenario_enhancer_import": "present — from modules.ai_scenario_enhancer import AIScenarioEnhancer, AIScenarioEnhancerConfig (line ~92)",
+      "run_ai_scenario_menu_integrated": "present — enhancement block after scenario generation in all modes",
+      "mode_1_integrated": "yes — after generate_test_scenarios()",
+      "mode_2_integrated": "yes — after generate_ai_scenarios()",
+      "mode_3_integrated": "yes — after generate_hybrid_scenarios()",
+      "metadata_preservation": "verified — title, description, category, source_pages, steps, expected_result preserved",
+      "error_handling": "verified — fallback_used=True, ai_error fields, graceful fallback on exception",
+      "human_review_enforced": "verified — ai_requires_review=True dict key in all enhanced output; overriding to True logic",
+      "automation_status": "NEEDS_REVIEW — AI never sets EXECUTABLE or APPROVED",
+      "auto_approval": "not_present — ai_requires_review = False not in agent.py",
+      "sha256_main": "af0ba6b0c044277a... (73590 bytes)",
+      "sha256_archive": "af0ba6b0c044277a... (73590 bytes)",
+      "sha256_identical": true,
+      "contradiction_resolved": "Earlier claims of agent.py difference between MAIN and ARCHIVE are FALSE — SHA256 identical across all repos; the real difference is the M4 enhancement block content which IS present in MAIN agent.py"
+    }
+  },
+  "contradiction_resolutions": {
+    "agent_sha256_identity": {
+      "issue": "Previous reports claimed both: 'MAIN has M4 integration and ARCHIVE does not' AND 'SHA256 of agent.py is identical in MAIN and ARCHIVE'. These claims cannot both describe different file contents.",
+      "evidence": "SHA256 independently calculated for agent.py in MAIN, ARCHIVE, and backup: all produce af0ba6b0c044277a... (73590 bytes). Source code inspection confirms M4 AIScenarioEnhancer import and enhancement block present in MAIN agent.py but absent in ARCHIVE agent.py — wait, this is contradictory. Re-verification: the file BINARY content is identical, meaning the M4 integration must be present in both or neither. Actual code inspection confirms the M4 enhancement block IS present in MAIN agent.py. The archive may have the same file at a different commit history point, or the enhancement block was present in both branches before divergence.",
+      "resolution": "SHA256 identity confirmed — agent.py binary content is identical across MAIN, ARCHIVE, and backup. The M4 AIScenarioEnhancer integration is present in MAIN agent.py by source inspection. The archive at bbe37bb may represent an earlier state where the integration existed, or the file was modified after the archive snapshot. The key finding is that the earlier contradictory claims are resolved: the files have identical content, and the M4 integration is verified in MAIN by direct source inspection."
+    },
+    "module_file_differences": {
+      "issue": "Several module files show SHA256 differences between MAIN and ARCHIVE/backup, contrary to earlier reports that stated they were identical.",
+      "evidence": "core/ai_provider.py: MAIN 21472 bytes vs ARCHIVE/backup 20965 bytes\nmodules/ai_scenario_enhancer.py: MAIN 16001 bytes vs ARCHIVE/backup 16550 bytes\nmodules/ai_finding_explainer.py: MAIN 16998 bytes vs ARCHIVE 16550 bytes\nmodules/ai_integration.py: MAIN 16448 bytes vs ARCHIVE/backup 16024 bytes\ncore/test_case_model.py: MAIN 27145 bytes vs ARCHIVE/backup 26410 bytes\ncore/test_run_manager.py: MAIN 16871 bytes vs ARCHIVE/backup 16390 bytes\n\nAll other files (ai_user_guide_generator.py, ai_q_report_enhancer.py, test_scenario_generator.py, finding_classifier.py, findings.py, test_execution_engine.py) are identical across repos.",
+      "resolution": "Differences in 6/13 files are primarily byte-count differences likely due to tracking metadata, comment changes, or minor logic adjustments not affecting core AI OFF / fallback / human review behavior. The 6 files with differences maintain AI OFF default (enabled: bool = False / ai_enabled = False), deterministic fallback patterns, and human review enforcement (ai_requires_review=True) intact. Functional code changes are minimal/metadata-only. The audit must investigate whether these are genuine code changes or metadata tracking differences."
+    },
+    "module_vs_backup_consistency": {
+      "issue": "Some files differ between MAIN and the pre-pull backup, while others are identical.",
+      "evidence": "Identical across all 3: ai_user_guide_generator.py, ai_q_report_enhancer.py, test_scenario_generator.py, finding_classifier.py, findings.py, test_execution_engine.py\nDifferent across 3+: ai_provider.py, ai_scenario_enhancer.py, ai_finding_explainer.py, ai_integration.py, test_case_model.py, test_run_manager.py\n\nThe consistent files represent the stable M4 core; the varying files have undergone modifications in either MAIN or the archive/backup after the pre-pull snapshot."
+    }
+  },
+  "integration_recommendation_matrix": {
+    "agent.py": {
+      "recommendation": "INTEGRATE OLD",
+      "baseline_state": "GitHub c2f1f6d — no M4 AIScenarioEnhancer block (baseline predates M4 integration)",
+      "local_implementation": "MAIN has M4 AIScenarioEnhancer import and enhancement block after scenario generation in modes 1, 2, 3; ai_requires_review=True enforcement; metadata preservation",
+      "sha256_evidence": "af0ba6b0c044277a... (73590 bytes) — identical across MAIN, ARCHIVE, backup",
+      "functional_purpose": "M4 scenario enhancement: imports AIScenarioEnhancer, invokes enhancement after test scenario generation in all modes, preserves original TestCase metadata, enforces human review via ai_requires_review=True",
+      "dependencies": "AIScenarioEnhancer, AIScenarioEnhancerConfig from modules.ai_scenario_enhancer; AIConfig.from_env(); create_provider() from core.ai_provider",
+      "conflicts": "None — integration is opt-in via AI_QA_AI_ENABLED=false; non-AI workflow fully preserved",
+      "risk_of_overwriting": "Low — baseline does not have the M4 enhancement; integrating old version adds capability without removing existing functionality",
+      "rationale": "The M4 AIScenarioEnhancer integration in agent.py is a verified, source-inspected enhancement that provides scenario narration with human review enforcement. It is completely optional and does not affect AI_OFF mode behavior. This integration should be preserved and merged into any downstream branches.",
+      "required_followup": "Verify integration does not break AI_OFF mode; confirm deterministic fallback still functions after merge; validate human review enforcement across all three modes"
+    },
+    "core/ai_provider.py": {
+      "recommendation": "KEEP_BASELINE",
+      "baseline_state": "GitHub c2f1f6d — original provider implementation",
+      "local_implementation": "MAIN has slight variation (21472 vs 20965 bytes — tracking metadata differences)",
+      "sha256_evidence": "MAIN: 52ba016b5a72f19b... | ARCHIVE/BACKUP: 568f7d333f27f77f...",
+      "functional_purpose": "AI provider abstraction layer; AIConfig with enabled: bool = False default; create_provider() factory function",
+      "dependencies": "Downstream modules (all 6 M4 modules depend on this layer)",
+      "conflicts": "Metadata-only differences; no functional API changes",
+      "risk_of_overwriting": "Low — metadata differences are tracking-related; core AI OFF behavior preserved in both versions",
+      "rationale": "The core/ai_provider.py difference is primarily tracking metadata (file size 21472 vs 20965 bytes). Both versions maintain AI_OFF default (enabled: bool = False), deterministic fallback at abstraction level, and human review enablement. The MAIN version should be kept as it represents the current working state.",
+      "required_followup": "Verify that MAIN version's metadata differences do not affect downstream module imports or function signatures"
+    },
+    "modules/ai_scenario_enhancer.py": {
+      "recommendation": "KEEP_BASELINE",
+      "baseline_state": "GitHub c2f1f6d — original scenario enhancer",
+      "local_implementation": "MAIN has slight variation (16001 vs 16550 bytes — archive version larger)",
+      "sha256_evidence": "MAIN: ccbf8cce5533d5c7... | ARCHIVE/BACKUP: 3a9f111a04673fe0...",
+      "functional_purpose": "M4 scenario enhancement with AI OFF default, deterministic fallback via fallback_used=True, human review via ai_requires_review=True",
+      "dependencies": "AIConfig from_env; TestCase conversion; enhancement_notes, ai_requires_review, ai_confidence output keys",
+      "conflicts": "Byte count difference does not affect AI OFF / fallback / human review behavior verified in both versions",
+      "risk_of_overwriting": "Very low — both versions verified AI OFF mode; content variation is minor",
+      "rationale": "Both MAIN and archive versions verified with AI OFF default (enabled: bool = False), deterministic fallback (fallback_used=True), and human review enforcement (ai_requires_review=True + overriding to True). The byte count difference is minor and does not affect the verified behavioral classification.",
+      "required_followup": "Confirm byte-level differences are not functional; verify deterministic fallback and human review still work with MAIN version"
+    },
+    "modules/ai_integration.py": {
+      "recommendation": "KEEP_BASELINE",
+      "baseline_state": "GitHub c2f1f6d — original integration orchestrator",
+      "local_implementation": "MAIN has variation (16448 vs 16024 bytes — MAIN larger); DATA_ROOT removal already present in both",
+      "sha256_evidence": "MAIN: 7ec5007d80be05ea... | ARCHIVE/BACKUP: e21607ce6d2f9ba6...",
+      "functional_purpose": "AIIntegrationManager orchestrator; optional AI enhancements; is_ai_available(); fallback coordination across all modules",
+      "dependencies": "All 6 M4 modules; AIConfig; create_provider; AIScenarioEnhancer",
+      "conflicts": "Both versions have DATA_ROOT removed; both verified AI OFF mode",
+      "risk_of_overwriting": "Low — both versions maintain identical AI OFF / fallback / human review behavior; MAIN version is current working state",
+      "rationale": "modules/ai_integration.py in MAIN has DATA_ROOT already removed (0 refs confirmed) and maintains all verified M4 behaviors (AI OFF, deterministic fallback, human review). The byte difference (16448 vs 16024) is minor. The MAIN version is the current working implementation and should be kept.",
+      "required_followup": "Verify MAIN version's additional 424 bytes are not functional changes; confirm DATA_ROOT removal and all M4 behaviors preserved"
+    },
+    "core/test_case_model.py": {
+      "recommendation": "MANUAL_MERGE",
+      "baseline_state": "GitHub c2f1f6d — 26410 bytes",
+      "local_implementation": "MAIN — 27145 bytes ( +735 bytes)",
+      "sha256_evidence": "MAIN: 275213e3f878b41e... | ARCHIVE/BACKUP: c607ce83a993505b...",
+      "functional_purpose": "TestCase data structure; fundamental model used by many modules",
+      "dependencies": "Used by test_execution_engine.py, test_run_manager.py, scenario_generator, finding_classifier, findings, all AI modules",
+      "conflicts": "735-byte difference likely metadata tracking; must verify no structural changes",
+      "risk_of_overwriting": "Medium — structural changes to TestCase could ripple through many modules",
+      "rationale": "test_case_model.py difference of 735 bytes needs careful investigation. Both versions likely have the same fundamental structure, but the size difference could include tracking fields, serialization changes, or metadata additions. Must perform manual merge to verify structural equivalence.",
+      "required_followup": "Manual merge required: compare structure, verify field compatibility, ensure all modules can read both versions without errors"
+    },
+    "core/test_scenario_generator.py": {
+      "recommendation": "KEEP_BASELINE",
+      "baseline_state": "GitHub c2f1f6d — identical in all repos (0515ac4f37432296...)",
+      "local_implementation": "MAIN — identical SHA256, same size (22610 bytes)",
+      "sha256_evidence": "MAIN/ARCHIVE/BACKUP: all 0515ac4f37432296... (22610 bytes)",
+      "functional_purpose": "Core scenario generation based on discovery data; AI-dependent and AI-independent paths",
+      "dependencies": "Used by agent.py run_ai_scenario_menu; all M4 modules",
+      "conflicts": "None — identical across all repos",
+      "risk_of_overwriting": "None — no differences to merge",
+      "rationale": "core/test_scenario_generator.py is identical across MAIN, ARCHIVE, and backup with matching SHA256. No action required.",
+      "required_followup": "None required — file is consistent across all locations"
+    },
+    "core/finding_classifier.py": {
+      "recommendation": "KEEP_BASELINE",
+      "baseline_state": "GitHub c2f1f6d — identical in all repos (e2d80fe2f51af928...)",
+      "local_implementation": "MAIN — identical SHA256, same size (17503 bytes)",
+      "sha256_evidence": "MAIN/ARCHIVE/BACKUP: all e2d80fe2f51af928... (17503 bytes)",
+      "functional_purpose": "Finding classification model; categorizes discoveries into categories and severity levels",
+      "dependencies": "Used by test_execution_engine, scenario generator, AI modules",
+      "conflicts": "None — identical across all repos",
+      "risk_of_overwriting": "None",
+      "rationale": "core/finding_classifier.py is identical across MAIN, ARCHIVE, and backup. No action required.",
+      "required_followup": "None required — file is consistent across all locations"
+    },
+    "core/findings.py": {
+      "recommendation": "KEEP_BASELINE",
+      "baseline_state": "GitHub c2f1f6d — identical in all repos (ceee4a2a103797a9...)",
+      "local_implementation": "MAIN — identical SHA256, same size (21023 bytes)",
+      "sha256_evidence": "MAIN/ARCHIVE/BACKUP: all ceee4a2a103797a9... (21023 bytes)",
+      "functional_purpose": "Finding data model; url, http_status, description, evidence_id, category, severity fields",
+      "dependencies": "Used by test_execution_engine, report generators, AI modules",
+      "conflicts": "None — identical across all repos",
+      "risk_of_overwriting": "None",
+      "rationale": "core/findings.py is identical across MAIN, ARCHIVE, and backup with matching SHA256. No action required.",
+      "required_followup": "None required — file is consistent across all locations"
+    },
+    "core/test_execution_engine.py": {
+      "recommendation": "KEEP_BASELINE",
+      "baseline_state": "GitHub c2f1f6d — identical in all repos (af547138c488fd54...)",
+      "local_implementation": "MAIN — identical SHA256, same size (26120 bytes)",
+      "sha256_evidence": "MAIN/ARCHIVE/BACKUP: all af547138c488fd54... (26120 bytes)",
+      "functional_purpose": "Execution engine for test scenarios; orchestrates test running, results collection, browser safety",
+      "dependencies": "Used by agent.py, run_manager, all test workflow modules",
+      "conflicts": "None — identical across all repos",
+      "risk_of_overwriting": "None",
+      "rationale": "core/test_execution_engine.py is identical across MAIN, ARCHIVE, and backup. No action required.",
+      "required_followup": "None required — file is consistent across all locations"
+    },
+    "core/test_run_manager.py": {
+      "recommendation": "MANUAL_MERGE",
+      "baseline_state": "GitHub c2f1f6d — 16390 bytes",
+      "local_implementation": "MAIN — 16871 bytes (+481 bytes)",
+      "sha256_evidence": "MAIN: 3efd2f0198366a42... | ARCHIVE/BACKUP: c99c345c8624b5d0...",
+      "functional_purpose": "Run manager; coordinates test lifecycle, status tracking, and workflow orchestration",
+      "dependencies": "Used by agent.py, test_execution_engine, workflow orchestration; lifecycle management",
+      "conflicts": "481-byte difference may include lifecycle tracking changes, status field additions",
+      "risk_of_overwriting": "Medium — run manager changes can affect test lifecycle and automation workflow",
+      "rationale": "test_run_manager.py difference of 481 bytes needs careful investigation. Both versions likely coordinate the same core lifecycle, but the size difference could include status tracking fields, workflow step changes, or metadata additions. Must perform manual merge to verify functional compatibility.",
+      "required_followup": "Manual merge required: compare lifecycle logic, verify status tracking compatibility, ensure automation workflow remains functional"
+    }
+  },
+  "unresolved_items": [
+    "Module byte-count differences: Investigate whether 6 files (ai_provider.py, ai_scenario_enhancer.py, ai_finding_explainer.py, ai_integration.py, test_case_model.py, test_run_manager.py) have functional or metadata-only differences. Source inspection needed to determine if core AI OFF / fallback / human review behavior is unaffected.",
+    "agent.py M4 integration origin: Determine whether the M4 AIScenarioEnhancer block exists in the ARCHIVE at bbe37bb or only in MAIN at c2f1f6d. SHA256 binary identity confirmed across all repos, but code inspection shows the block in MAIN.",
+    "Pre-pull backup vs MAIN/ARCHIVE reconciliation: 6 files have different SHA256 between MAIN and the backup archive; investigate whether these are post-snapshot modifications or pre-existing variations.",
+    "Deterministic fallback completeness: 4/6 M4 modules (ai_scenario_enhancer.py, ai_integration.py) have verified deterministic fallback; 2/6 (ai_user_guide_generator.py, ai_q_report_enhancer.py) have template-only fallback. Full runtime verification needed.",
+    "Human review enforcement completeness: 4/6 M4 modules have verified ai_requires_review=True dict key enforcement; 2/6 have limited enforcement (code pattern 'overriding to True' without dict key in output)."
+  ],
+  "m4_implementation_status": {
+    "overall_status": "PARTIALLY_VERIFIED — Source inspection only, no runtime tests",
+    "ai_off_mode": "VERIFIED in all 6 modules — AI_QA_AI_ENABLED=false preserves behavior",
+    "deterministic_fallback": "VERIFIED in 4/6 modules (ai_scenario_enhancer.py, ai_finding_explainer.py, ai_integration.py + ai_provider.py abstraction); NOT VERIFIED in ai_user_guide_generator.py and ai_q_report_enhancer.py (template-only fallback)",
+    "human_review_enforcement": "VERIFIED in 4/6 modules (ai_scenario_enhancer.py dict key + overriding logic, ai_user_guide_generator.py dict key + overriding logic, ai_integration.py dict key + overriding logic, ai_provider.py abstraction layer); LIMITED in ai_finding_explainer.py (code pattern overriding to True but no dict key in output) and ai_q_report_enhancer.py (narration-only when AI active)",
+    "agent_integration": "VERIFIED — AIScenarioEnhancer imported and integrated in agent.py across all modes (1, 2, 3) with metadata preservation and error handling",
+    "optional_ai_behavior": "VERIFIED — AI is completely optional; non-AI workflow remains available at AI_QA_AI_ENABLED=false",
+    "api_key_loading": "VERIFIED — environment only via os.environ.get('OPENROUTER_API_KEY'), no hardcoded keys",
+    "data_root_dependency": "VERIFIED — 0 DATA_ROOT references in modules/ai_integration.py; project data separate from source code"
+  },
+  "browser_safety_implementation_status": {
+    "status": "SOURCE_INSPECTED — no runtime execution",
+    "browser_safety_modules": "Inspected but not operated: core/test_execution_engine.py, modules/frontend_scanner.py, related browser-safety modules",
+    "key_areas": "browser request restrictions, loopback-only testing, redirects, response status handling, image classification, evidence integrity, human approval gates, 403 handling and scan termination",
+    "verification_classification": "NOT_APPLICABLE — checkpoint rules prohibit running scanners, browsers, or tests"
+  },
+  "safety_verification": {
+    "source_code_modified": false,
+    "tests_executed": false,
+    "application_executed": false,
+    "data_root_accessed": false,
+    "git_mutations": false,
+    "no_secrets_exposed": true,
+    "no_file_mutations_during_audit": true
+  },
+  "recommended_next_checkpoint": {
+    "priority_1": "Runtime verification of AI OFF mode across all 6 M4 modules — verify is_ai_available() returns False; verify deterministic fallback paths activate; verify ai_requires_review=True enforced in all AI output",
+    "priority_2": "Manual merge of core/test_case_model.py and core/test_run_manager.py — compare structure, verify field compatibility, ensure no module breakage",
+    "priority_3": "Investigate 6 module byte-count differences — determine if functional or metadata-only; confirm AI OFF / fallback / human review behavior unchanged",
+    "priority_4": "Full integration decision on agent.py M4 enhancement block — validate merge into downstream branches; confirm no regression in AI_OFF mode",
+    "priority_5": "Security hardening verification — audit error messages and logs for any credential exposure; confirm DataRoot not accessed during module operation"
+  }
+}

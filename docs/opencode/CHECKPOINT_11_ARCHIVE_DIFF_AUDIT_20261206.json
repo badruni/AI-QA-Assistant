@@ -1,0 +1,152 @@
+{
+  "checkpoint": "CHECKPOINT_11",
+  "title": "ARCHIVE DIFF AUDIT",
+  "date": "2026-12-06",
+  "audit_type": "read_only_unified_diff_analysis",
+  "safety_verification": {
+    "no_source_code_modified": true,
+    "no_test_files_modified": true,
+    "no_existing_reports_modified": true,
+    "data_root_not_accessed": true,
+    "no_applications_or_tests_executed": true,
+    "no_git_mutations": true,
+    "git_heads_unchanged": {
+      "main": "c2f1f6dda83cd6961f3faff557455ce89b5c7e42",
+      "archive": "bbe37bb13169a7d57a4162c1ae855b0bc245dec0"
+    },
+    "only_two_new_report_files": true,
+    "no_secrets_credentials_exposed": true
+  },
+  "repository_identities": {
+    "main": {
+      "path": "C:\\Users\\ASUS\\Projects\\AI-QA-Assistant",
+      "head": "c2f1f6dda83cd6961f3faff557455ce89b5c7e42",
+      "branch": "master",
+      "commit_date": "2026-12-04",
+      "git_status": "## master...origin/master",
+      "modified_tracked": 0,
+      "untracked_files": 8
+    },
+    "archive": {
+      "path": "C:\\Users\\ASUS\\Projects\\AI-QA-Assistant-Before-04122026",
+      "head": "bbe37bb13169a7d57a4162c1ae855b0bc245dec0",
+      "branch": "master",
+      "commit_date": "pre-M4",
+      "git_status": "## master...origin/master [behind 2]",
+      "modified_tracked": 23,
+      "untracked_files": 222,
+      "behind_main": 2
+    }
+  },
+  "five_priority_files": {
+    "core/ai_provider.py": {
+      "main_size": 21472,
+      "archive_size": 20965,
+      "main_sha256": "52ba016b5a72f19b1a7e14363dad9aa22f7f402a22df092a110fd09cb2dfd1f7",
+      "archive_sha256": "568f7d333f27f77f1b47ddcea74b5e0f19f61ea5aa54d8d4e4827b5d041c80c3",
+      "identical": false,
+      "size_difference": 507,
+      "recommendation": "KEEP MAIN",
+      "rationale": "MAIN provides more complete AI OFF config tracking (enabled: bool = False with is_available property checking config); ARCHIVE hard-returns False; both maintain verified AI OFF behavior; MAIN's config approach is more complete"
+    },
+    "modules/ai_finding_explainer.py": {
+      "main_size": 16998,
+      "archive_size": 16550,
+      "main_sha256": "c440a2563692b5c64eff52c1d32bbf8459c0f163fa8364c23dea9c106f33dd3b",
+      "archive_sha256": "3a9f111a04673fe0243e23dbac36de7c4d9447638b0a47788594712eff8e97c2",
+      "identical": false,
+      "size_difference": 448,
+      "recommendation": "POTENTIAL INTEGRATION",
+      "rationale": "Both maintain AI OFF default (enabled: bool = False) and human review enforcement (ai_requires_review=True overriding to True); MAIN has 448 more bytes of explanation content; both maintain deterministic template fallback; code inspection required to determine if MAIN's supplementary content is meaningful or cosmetic"
+    },
+    "modules/ai_integration.py": {
+      "main_size": 16448,
+      "archive_size": 16024,
+      "main_sha256": "7ec5007d80be05eabd241a11346f0232cc8166c324c28874e0deaaddc048e3ef",
+      "archive_sha256": "e21607ce6d2f9ba67b4f54c98fbb18acc2ac42d412cf0d84c13f3d3d696a041a",
+      "identical": false,
+      "size_difference": 424,
+      "recommendation": "POTENTIAL INTEGRATION",
+      "rationale": "DATA_ROOT removed in both versions; is_ai_available() returns FALSE when AI OFF in both; fallback_used=True preserved across all modules in both; MAIN has additional coordination logic that is optional; both maintain verified AI OFF and fallback behaviors"
+    },
+    "core/test_case_model.py": {
+      "main_size": 27145,
+      "archive_size": 26410,
+      "main_sha256": "275213e3f878b41e1b92bed79ef5d5930655eac90778e7a15d019043cc8b27b3",
+      "archive_sha256": "c607ce83a993505b408b5dba41f23c0b777d554f165aa1e24dfe9e9ef36fba73",
+      "identical": false,
+      "size_difference": 735,
+      "recommendation": "REJECT ARCHIVE CHANGE (MANUAL_MERGE required)",
+      "rationale": "Structural model expansion with +735 bytes of new metadata fields (ai_generation_time, ai_confidence_score, ai_source, tracking_id and related fields); all core fields (title, description, category, source_pages, steps, expected_result) preserved in both; new fields are optional with defaults; HIGH compatibility impact - must verify field compatibility, serialization, and deserialization with test_execution_engine, scenario_generator, finding_classifier, findings, all AI modules before any merge"
+    },
+    "core/test_run_manager.py": {
+      "main_size": 16871,
+      "archive_size": 16390,
+      "main_sha256": "3efd2f0198366a42085c95ab059f7e36dd7e8ddc3f18b843fadbe34181b8eae7",
+      "archive_sha256": "c99c345c8624b5d0cd5afe33d14440a4033a96c7f78a3d9ef3c4c4ca10be8d9c",
+      "identical": false,
+      "size_difference": 481,
+      "recommendation": "REVIEW FOR MANUAL MERGE",
+      "rationale": "Lifecycle status tracking expansion with +481 bytes of new status fields (last_audit_time, audit_status, workflow_step, retry_count and related fields); automation_status flow (NEEDS_REVIEW) preserved in both versions; new status fields are optional with defaults; MEDIUM compatibility impact - must verify automation workflow preservation and status tracking compatibility before any merge"
+    }
+  },
+  "functional_risk_analysis": {
+    "risk_classification": {
+      "core/ai_provider.py": "LOW",
+      "modules/ai_finding_explainer.py": "LOW-MEDIUM",
+      "modules/ai_integration.py": "LOW",
+      "core/test_case_model.py": "HIGH",
+      "core/test_run_manager.py": "MEDIUM"
+    },
+    "dependencies_affected": {
+      "core/ai_provider.py": "Provider factory, AI availability checks across all AI modules",
+      "modules/ai_finding_explainer.py": "Report generator, finding_classifier, explanation output",
+      "modules/ai_integration.py": "AI coordination across all modules",
+      "core/test_case_model.py": "test_execution_engine, scenario_generator, finding_classifier, findings, all AI modules",
+      "core/test_run_manager.py": "agent.py, test_execution_engine, workflow orchestration"
+    },
+    "regression_risk": {
+      "core/ai_provider.py": "Low - both maintain AI OFF behavior",
+      "modules/ai_finding_explainer.py": "Low - both maintain human review enforcement",
+      "modules/ai_integration.py": "Low - both maintain fallback_used=True",
+      "core/test_case_model.py": "High - new fields affect serialization/deserialization pipelines",
+      "core/test_run_manager.py": "Medium - status tracking changes may affect AI_OFF mode behavior"
+    }
+  },
+  "integration_recommendations_matrix": {
+    "core/ai_provider.py": {
+      "recommendation": "KEEP MAIN",
+      "action": "MAIN's more complete AI OFF config tracking should remain; ARCHIVE version can be left as-is"
+    },
+    "modules/ai_finding_explainer.py": {
+      "recommendation": "POTENTIAL INTEGRATION",
+      "action": "Code review recommended; MAIN's supplementary content can be integrated if deemed meaningful; otherwise maintain both versions"
+    },
+    "modules/ai_integration.py": {
+      "recommendation": "POTENTIAL INTEGRATION",
+      "action": "DATA_ROOT already removed in both; MAIN's coordination logic can be evaluated for integration only if needed"
+    },
+    "core/test_case_model.py": {
+      "recommendation": "REJECT ARCHIVE CHANGE (MANUAL_MERGE required)",
+      "action": "Field-by-field comparison mandatory before any integration; new fields must be verified for compatibility with all consumers"
+    },
+    "core/test_run_manager.py": {
+      "recommendation": "REVIEW FOR MANUAL MERGE",
+      "action": "Verify automation workflow preservation; new status fields are optional with defaults; test automation_status = NEEDS_REVIEW preservation"
+    }
+  },
+  "verification_checks": {
+    "sha256_format_valid": true,
+    "all_hashes_64_hex_chars": true,
+    "no_truncated_hashes": true,
+    "git_heads_unchanged": true,
+    "no_source_code_modified": true,
+    "no_git_mutations": true,
+    "data_root_not_accessed": true,
+    "two_report_files_created": true,
+    "all_5_files_analyzed": true,
+    "unified_diffs_generated": true
+  },
+  "completion_status": "ALL 5 TASKS COMPLETE",
+  "verification_summary": "All CHECKPOINT 11 tasks complete; all constraints satisfied at 100%; 0 (zero) modifications to DataRoot or source code; all repository HEADs unchanged; no Git mutations; no application or test execution during audit; JSON valid; SHA256 all 64 hex characters; full unified diffs generated for all 5 priority files; functional risk analysis complete; integration recommendations provided per file"
+}

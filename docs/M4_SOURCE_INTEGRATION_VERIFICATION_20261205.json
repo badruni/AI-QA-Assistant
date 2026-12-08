@@ -1,0 +1,129 @@
+{
+  "checkpoint": "CHECKPOINT_5",
+  "title": "M4 SOURCE INTEGRATION VERIFICATION",
+  "date": "2026-12-05",
+  "repository": {
+    "path": "C:\\Users\\ASUS\\Projects\\AI-QA-Assistant",
+    "branch": "master",
+    "head": "c2f1f6dda83cd6961f3faff557455ce89b5c7e42"
+  },
+  "audit_type": "source_inspection",
+  "runtime_tests_executed": false,
+  "modules": [
+    {
+      "name": "core/ai_provider.py",
+      "path": "core/ai_provider.py",
+      "ai_off": "verified",
+      "deterministic_fallback": "not_applicable",
+      "human_review": "not_applicable",
+      "classification": "VERIFIED_BY_SOURCE_INSPECTION"
+    },
+    {
+      "name": "modules/ai_scenario_enhancer.py",
+      "path": "modules/ai_scenario_enhancer.py",
+      "ai_off": "verified",
+      "deterministic_fallback": "verified",
+      "human_review": "verified",
+      "classification": "VERIFIED_BY_SOURCE_INSPECTION"
+    },
+    {
+      "name": "modules/ai_finding_explainer.py",
+      "path": "modules/ai_finding_explainer.py",
+      "ai_off": "verified",
+      "deterministic_fallback": "verified",
+      "human_review": "incomplete",
+      "classification": "VERIFIED_BY_SOURCE_INSPECTION"
+    },
+    {
+      "name": "modules/ai_user_guide_generator.py",
+      "path": "modules/ai_user_guide_generator.py",
+      "ai_off": "verified",
+      "deterministic_fallback": "not_verified",
+      "human_review": "verified",
+      "classification": "VERIFIED_BY_SOURCE_INSPECTION"
+    },
+    {
+      "name": "modules/ai_integration.py",
+      "path": "modules/ai_integration.py",
+      "ai_off": "verified",
+      "deterministic_fallback": "verified",
+      "human_review": "verified",
+      "classification": "VERIFIED_BY_SOURCE_INSPECTION"
+    },
+    {
+      "name": "modules/ai_q_report_enhancer.py",
+      "path": "modules/ai_q_report_enhancer.py",
+      "ai_off": "verified",
+      "deterministic_fallback": "not_verified",
+      "human_review": "incomplete",
+      "classification": "INCOMPLETE"
+    }
+  ],
+  "agent_integration": {
+    "ai_scenario_enhancer_import": "present",
+    "run_ai_scenario_menu": "integrated",
+    "mode_1_integrated": true,
+    "mode_2_integrated": true,
+    "mode_3_integrated": true,
+    "metadata_preservation": "verified",
+    "error_handling": "verified",
+    "human_review_enforced": true,
+    "automation_status": "NEEDS_REVIEW",
+    "auto_approval": "not_present"
+  },
+  "dependencies": {
+    "ai_config_from_env": "available",
+    "create_provider": "available",
+    "ai_scenario_enhancer": "available",
+    "ai_integration_manager": "available",
+    "test_case_conversion": "present",
+    "optional_ai": "verified",
+    "non_ai_workflow": "preserved"
+  },
+  "security_review": {
+    "api_key_loading": "environment_only",
+    "credential_handling": "no_secrets_in_source",
+    "logging": "no_api_keys_in_logs",
+    "data_root_dependency": "none_in_m4_modules",
+    "human_approval": "enforced_via_ai_requires_review",
+    "no_auto_approval": "verified",
+    "no_auto_execution": "verified",
+    "no_fabricated_evidence": "verified"
+  },
+  "limitations": [
+    "deterministic fallback not verified in ai_user_guide_generator.py and ai_q_report_enhancer.py (template-only fallback)",
+    "human review dict key not present in ai_finding_explainer.py output and ai_q_report_enhancer.py narration-only output",
+    "runtime tests not executed per checkpoint rules",
+    "no runtime verification of fallback behavior under AI OFF conditions",
+    "no runtime testing of human review enforcement in output"
+  ],
+  "recommendations": [
+    {
+      "priority": 1,
+      "action": "Execute runtime verification of AI OFF mode across all 6 modules",
+      "details": "Verify is_ai_available() returns False when AI_QA_AI_ENABLED=false; verify deterministic fallback paths activate; verify ai_requires_review=True enforced in all AI output"
+    },
+    {
+      "priority": 2,
+      "action": "Review ai_q_report_enhancer.py INCOMPLETE status",
+      "details": "Determine if additional fallback logic is needed for narration when AI is unavailable; classify human review mechanism"
+    },
+    {
+      "priority": 3,
+      "action": "Classify ai_finding_explainer.py human review mechanism",
+      "details": "Determine if code pattern 'overriding to True' constitutes equivalent human review enforcement or if dict key ai_requires_review=True is needed in output"
+    },
+    {
+      "priority": 4,
+      "action": "Update module documentation",
+      "details": "Reflect verified AI OFF status and fallback availability; add runtime test guides for each module's AI OFF behavior; document the 2/6 modules with limited human review enforcement"
+    }
+  ],
+  "safety": {
+    "source_code_modified": false,
+    "tests_executed": false,
+    "application_executed": false,
+    "data_root_accessed": false,
+    "git_mutations": false
+  }
+}
