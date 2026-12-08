@@ -16,6 +16,7 @@ import sys
 import json
 import tempfile
 import shutil
+from pathlib import Path
 
 # Add repository root to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -40,34 +41,48 @@ class DocumentGeneratorTestBase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        """Set up temporary DataRoot once for all tests."""
+        """Set up isolated temporary DataRoot once for all tests.
+
+        Always creates a fresh temp directory regardless of AI_QA_DATA_DIR
+        environment state, so tests never depend on env values left by
+        other test modules (e.g. test_test_case_model).
+        Patches core.project_manager.PROJECTS_DIR so get_project() and
+        register_evidence() find fixtures in the isolated temp dir.
+        """
         global _TEMP_ROOT
-        # Save original AI_QA_DATA_DIR if present
+        # Save original AI_QA_DATA_DIR for restoration only
         cls._original_data_dir = os.environ.get("AI_QA_DATA_DIR")
-        # Use existing AI_QA_DATA_DIR if set (e.g., by runner), otherwise create new temp dir
-        if cls._original_data_dir:
-            cls._temp_dir = cls._original_data_dir
-            # Mark that we are using externally-provided DataRoot
-            cls._externally_provided = True
-        else:
-            cls._temp_dir = tempfile.mkdtemp(prefix="ai_qa_test_")
-            os.environ["AI_QA_DATA_DIR"] = cls._temp_dir
-            # Mark that we created the temp dir ourselves
-            cls._externally_provided = False
+        # Always create an independent temp dir
+        cls._temp_dir = tempfile.mkdtemp(prefix="ai_qa_test_")
+        cls._externally_provided = False
+        # Point AI_QA_DATA_DIR at our isolated temp dir
+        os.environ["AI_QA_DATA_DIR"] = cls._temp_dir
         # Create project directory structure
         os.makedirs(os.path.join(cls._temp_dir, "projects"), exist_ok=True)
         os.makedirs(os.path.join(cls._temp_dir, "evidence"), exist_ok=True)
         os.makedirs(os.path.join(cls._temp_dir, "logs"), exist_ok=True)
         os.makedirs(os.path.join(cls._temp_dir, "reports"), exist_ok=True)
+        # Patch PROJECTS_DIR so evidence/project lookups use our isolated dir
+        from unittest.mock import patch
+        import core.project_manager as _pm
+        import modules.documentation_generator as _dg
+        import core.evidence_manager as _em
+        cls._patches = []
+        for _mod in (_pm, _dg, _em):
+            _p = patch.object(_mod, "PROJECTS_DIR",
+                              Path(cls._temp_dir) / "projects")
+            _p.start()
+            cls._patches.append(_p)
 
     @classmethod
     def tearDownClass(cls):
         """Clean up temporary DataRoot after all tests."""
         global _TEMP_ROOT
-        # Only cleanup if we created the temp dir ourselves
-        if not getattr(cls, '_externally_provided', False):
-            shutil.rmtree(cls._temp_dir, ignore_errors=True)
-        # Restore original AI_QA_DATA_DIR if it existed
+        # Stop all PROJECTS_DIR patches
+        for _p in getattr(cls, '_patches', []):
+            _p.stop()
+        shutil.rmtree(cls._temp_dir, ignore_errors=True)
+        # Restore original AI_QA_DATA_DIR
         if cls._original_data_dir is not None:
             os.environ["AI_QA_DATA_DIR"] = cls._original_data_dir
         else:

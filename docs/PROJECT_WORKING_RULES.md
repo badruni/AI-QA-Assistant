@@ -105,7 +105,83 @@ relevan; jangan menyatakan pekerjaan berhasil sebelum diverifikasi.
 -   Pertahankan dokumentasi instalasi, konfigurasi, penggunaan,
     troubleshooting, backup, versioning, downgrade, dan rollback.
 
-## 7. Kewajiban Memeriksa Aturan
+## 7. Kebijakan Penggunaan Model AI
+
+### 7.1 Model Priority Policy
+
+Urutan prioritas model:
+
+1. NVIDIA Nemotron 3.5 Super VL (Free) — OpenRouter.
+2. Google Gemma 4 26B A4B (Free) — OpenRouter.
+3. Google Gemma 4 31B (Free) — OpenRouter.
+4. DeepSeek V4.1 Flash Free — OpenCode.
+5. DeepSeek V4.1 Flash — OpenRouter (berbayar).
+
+Model gratis harus diprioritaskan. Model berikutnya hanya digunakan
+apabila model sebelumnya tidak tersedia, gagal, atau tidak memenuhi
+kebutuhan teknis.
+
+Jangan menganggap semua model gratis memiliki kemampuan tool calling
+yang sama. Verifikasi kemampuan model sebelum menggunakannya untuk
+pekerjaan multi-step.
+
+### 7.2 Token Efficiency Policy
+
+- Satu checkpoint harus menggunakan konteks kerja yang terfokus.
+- Baca hanya file yang relevan dengan pekerjaan aktif.
+- Jangan membaca seluruh repository tanpa alasan.
+- Jangan mengulang audit yang sudah VERIFIED.
+- Gunakan checkpoint terbaru sebagai ringkasan konteks.
+- Hindari menampilkan isi file atau output terminal yang tidak diperlukan.
+- Gunakan output test ringkas, tetapi tetap simpan informasi PASS, FAIL,
+  ERROR, SKIP, dan exit code.
+- Jangan mengulang test yang sama tanpa perubahan terkait atau alasan
+  teknis.
+- Jangan membuat banyak request model untuk pertanyaan yang dapat dijawab
+  dari konteks yang tersedia.
+- Setelah tool result diterima, lanjutkan pekerjaan yang sudah jelas
+  tanpa meminta konfirmasi berulang.
+
+### 7.3 Cost Control Policy
+
+- OpenRouter Free menjadi jalur utama.
+- OpenCode Free menjadi alternatif.
+- OpenRouter Paid adalah pilihan terakhir.
+- Jangan melakukan fallback otomatis ke model berbayar.
+- Jangan melakukan retry tanpa batas.
+- Hentikan retry ketika provider error berulang.
+- Diagnosis terlebih dahulu sebelum mengganti model.
+- Penggunaan model berbayar memerlukan persetujuan eksplisit pengguna.
+- Jangan melakukan eksperimen model berbayar tanpa tujuan teknis yang
+  jelas.
+- Jangan menganggap kredit yang tersedia sebagai anggaran yang harus
+  dihabiskan.
+
+### 7.4 Model Selection Policy
+
+Pilih model berdasarkan kebutuhan:
+- Dokumentasi, audit sederhana, unit test, dan coding rutin: model
+  gratis.
+- Debugging lintas modul: model gratis terlebih dahulu, lalu evaluasi
+  hasil.
+- Masalah arsitektur kompleks: evaluasi kebutuhan model lebih kuat.
+- Model berbayar hanya digunakan jika model gratis terbukti tidak
+  memadai dan pengguna menyetujui.
+
+### 7.5 Execution Integrity
+
+Penghematan token tidak boleh mengorbankan:
+- Ketepatan diagnosis.
+- Keamanan data.
+- Backup sebelum perubahan besar.
+- Regression test.
+- Verifikasi hasil.
+- Bukti aktual sebelum menyatakan pekerjaan selesai.
+
+Jangan memotong langkah keselamatan atau verifikasi demi mengurangi
+token.
+
+## 8. Kewajiban Memeriksa Aturan
 
 Sebelum memulai pekerjaan teknis baru, asisten wajib memeriksa
 `PROJECT_WORKING_RULES.md` dari sumber proyek.
@@ -117,7 +193,7 @@ memeriksanya.
 Jika instruksi baru bertentangan dengan aturan ini, jelaskan konflik dan
 tetap patuhi batas keamanan serta otorisasi yang berlaku.
 
-## 8. Siklus Kerja
+## 9. Siklus Kerja
 
 1.  Periksa aturan proyek dan checkpoint terakhir.
 2.  Tetapkan satu checkpoint aktif.

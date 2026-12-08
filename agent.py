@@ -395,6 +395,48 @@ def _display_progress_event(event, previous_stage=None):
     return event.stage
 
 
+def _display_unified_qa_progress(event, state):
+    """Print menu 10 progress as one line per stage change or milestone.
+
+    Menu 10 chains many stages and can receive dozens of per-item events per
+    stage, so it does not redraw one line in place. A line is printed only when
+    a stage starts, when another third of its items is done, and when the stage
+    reaches a terminal state. Every line comes from a real event, so the
+    display never overstates progress.
+    """
+    if event.status == "waiting":
+        return
+
+    count = ""
+    if event.current is not None and event.total is not None:
+        count = f"{event.current}/{event.total}"
+
+    terminal = event.status in ("completed", "failed", "stopped")
+    stage_changed = state.get("stage") != event.stage
+    if stage_changed:
+        state["stage"] = event.stage
+        state["shown"] = 0
+
+    if stage_changed or terminal:
+        line = f"[{event.status.upper()}] {event.stage}: {event.activity}"
+        if count:
+            line += f" ({count})"
+        print(line)
+        if stage_changed and count:
+            step = max(1, event.total // 3)
+            state["shown"] = (event.current // step) * step
+        return
+
+    if not count or event.current >= event.total:
+        return
+
+    step = max(1, event.total // 3)
+    milestone = (event.current // step) * step
+    if milestone > state.get("shown", 0):
+        state["shown"] = milestone
+        print(f"[{event.status.upper()}] {event.stage}: {count}")
+
+
 def _project_authorization_allowed(config):
     """Fail closed before standalone scanner menus make network requests."""
     try:
@@ -1009,13 +1051,12 @@ def run_unified_qa_inspection(active_project_id):
             daemon=True,
         )
         worker.start()
-        last_stage = None
+        progress_state = {}
         while True:
             event = progress_events.get()
             if event is None:
                 break
-            last_stage = _display_progress_event(event, last_stage)
-        print()
+            _display_unified_qa_progress(event, progress_state)
         worker.join()
         if "error" in outcome:
             raise outcome["error"]
@@ -1023,6 +1064,16 @@ def run_unified_qa_inspection(active_project_id):
         result = outcome["result"]
         report_path = outcome.get("report_path")
         report_error = outcome.get("report_error")
+
+        print("\n================================")
+        print("       RINGKASAN HASIL")
+        print("================================")
+        print("Project ID  :", result.project_id)
+        print("Status      :", result.status.value)
+        for stage in result.stages:
+            label = stage.status.value if stage.status else "Skipped"
+            print(f"{stage.name:26}: {label} — {stage.message}")
+        print("Evidence IDs:", ", ".join(result.evidence_ids) or "Tidak ada")
         if report_path is not None:
             print("Laporan QA  :", report_path)
         if report_error is not None:
@@ -1034,13 +1085,6 @@ def run_unified_qa_inspection(active_project_id):
                 "Unified QA Workflow",
                 "Hasil tersedia, tetapi laporan QA gagal disimpan.",
             )
-
-        print("Project ID  :", result.project_id)
-        print("Status      :", result.status.value)
-        for stage in result.stages:
-            label = stage.status.value if stage.status else "Skipped"
-            print(f"{stage.name:26}: {label} — {stage.message}")
-        print("Evidence IDs:", ", ".join(result.evidence_ids) or "Tidak ada")
         log_info(
             "Unified QA Workflow",
             f"Project ID: {result.project_id}, Status: {result.status.value}",
@@ -1303,16 +1347,16 @@ def run_documentation_generator(active_project_id):
 
 def run_test_run_menu(active_project_id):
     if not active_project_id:
-        print("\\nBelum ada proyek aktif.")
+        print("\nBelum ada proyek aktif.")
         active_project_id = select_active_project()
         if not active_project_id:
-            print("\\nTest Run tidak dijalankan.")
+            print("\nTest Run tidak dijalankan.")
             return active_project_id
 
     try:
         config = load_scanner_config(active_project_id)
     except Exception as error:
-        print("\\n[ERROR] Konfigurasi proyek tidak valid.")
+        print("\n[ERROR] Konfigurasi proyek tidak valid.")
         print("Detail:", sanitize_text(error))
         return active_project_id
 
@@ -1321,29 +1365,29 @@ def run_test_run_menu(active_project_id):
 
     cases = list_test_cases(active_project_id)
     if not cases:
-        print("\\nBelum ada Test Case untuk proyek ini.")
+        print("\nBelum ada Test Case untuk proyek ini.")
         print("Buat Test Case terlebih dahulu melalui modul Test Case.")
         return active_project_id
 
     approved = [c for c in cases if c.review_status == ReviewStatus.APPROVED
                 and c.automation_status.value == "executable"]
-    print(f"\\nTest Case tersedia: {len(cases)}")
+    print(f"\nTest Case tersedia: {len(cases)}")
     for c in cases:
         print(f"  - {c.test_case_id}: {c.title} ({c.automation_status.value}, review={c.review_status.value})")
 
     if not approved:
-        print("\\nTidak ada test case yang approved dan executable.")
+        print("\nTidak ada test case yang approved dan executable.")
         print("Gunakan menu 14 untuk menyetujui skenario terlebih dahulu.")
         return active_project_id
 
     run = create_test_run(active_project_id, [c.test_case_id for c in approved])
-    print(f"\\nTest Run dibuat: {run.run_id} (hanya approved & executable)")
+    print(f"\nTest Run dibuat: {run.run_id} (hanya approved & executable)")
 
     base_url = config.base_url
     project_dir = config.project_dir
     profile_dir = resolve_project_path(project_dir, "browser_profile")
 
-    print("\\nMenjalankan Test Run...")
+    print("\nMenjalankan Test Run...")
     run = execute_test_run(
         active_project_id, run.run_id, base_url, project_dir,
         timeout_ms=30000, max_steps=100, save_report=True,
@@ -1352,7 +1396,7 @@ def run_test_run_menu(active_project_id):
     )
 
     summary = run.summary or {}
-    print("\\n================================")
+    print("\n================================")
     print("       HASIL TEST RUN")
     print("================================")
     print("Run ID   :", run.run_id)
@@ -1369,7 +1413,7 @@ def run_test_run_menu(active_project_id):
         print("Report   :", run.report_path)
 
     runs = list_test_runs(active_project_id)
-    print(f"\\nRiwayat Test Run: {len(runs)} run")
+    print(f"\nRiwayat Test Run: {len(runs)} run")
 
     return active_project_id
 

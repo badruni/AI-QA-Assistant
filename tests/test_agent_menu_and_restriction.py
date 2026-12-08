@@ -1,4 +1,5 @@
 import contextlib
+import inspect
 import io
 import unittest
 from types import SimpleNamespace
@@ -41,6 +42,32 @@ class AgentMenuIntegrationTests(unittest.TestCase):
         self.assertIn("lang=id", shown)
         self.assertIn("page=2", shown)
         self.assertIn("X-Amz-Signature=[REDACTED]", shown)
+
+
+class TestRunMenuOutputTests(unittest.TestCase):
+    """Checkpoint 16A: menu 12 must print newlines, not literal ``\\n``."""
+
+    def test_test_run_menu_prints_real_newlines_not_literal_backslash_n(self):
+        output = io.StringIO()
+        with (
+            patch.object(agent, "select_active_project", return_value=None),
+            contextlib.redirect_stdout(output),
+        ):
+            returned = agent.run_test_run_menu(None)
+
+        printed = output.getvalue()
+        self.assertIsNone(returned)
+        self.assertIn("Belum ada proyek aktif.", printed)
+        self.assertIn("Test Run tidak dijalankan.", printed)
+        # A literal backslash followed by "n" must never reach the terminal.
+        self.assertNotIn("\\n", printed)
+        # Both messages must be preceded by a real newline.
+        self.assertIn("\nBelum ada proyek aktif.", printed)
+        self.assertIn("\nTest Run tidak dijalankan.", printed)
+
+    def test_test_run_menu_source_has_no_escaped_newline_literals(self):
+        source = inspect.getsource(agent.run_test_run_menu)
+        self.assertNotIn("\\\\n", source)
 
 
 class AuthorizationMenuIntegrationTests(unittest.TestCase):
@@ -485,6 +512,130 @@ class UnifiedQAWorkflowMenuIntegrationTests(unittest.TestCase):
         self.assertIn("[FAILED] Report Generation", rendered)
         self.assertIn("[FAILED] Unified QA Workflow", rendered)
         self.assertNotIn("[STOPPED] Unified QA Workflow", rendered)
+
+    def test_unified_workflow_progress_is_compact_and_stage_based(self):
+        """Checkpoint 16B: one line per stage or milestone, never per item."""
+        result = SimpleNamespace(
+            project_id="001", status=ResultStatus.PASSED,
+            stages=(SimpleNamespace(
+                name="link_inspection", status=ResultStatus.PASSED,
+                message="Links selesai",
+            ),),
+            evidence_ids=("EV-1",),
+        )
+
+        def noisy_workflow(_config, progress):
+            progress.emit("Homepage", "running", "Memulai inspeksi homepage.", 0, 1)
+            progress.emit("Homepage", "completed", "Homepage selesai.", 1, 1)
+            for index in range(1, 61):
+                progress.emit(
+                    "Link Inspection", "running",
+                    f"Memeriksa tautan {index}.", index, 60,
+                )
+            progress.emit("Link Inspection", "completed", "Link selesai.", 60, 60)
+            return result
+
+        with (
+            patch.object(agent, "load_scanner_config", return_value=SimpleNamespace(
+                project_name="Client", project_id="001"
+            )),
+            patch.object(agent, "run_unified_qa_workflow", side_effect=noisy_workflow),
+            patch.object(agent, "save_inspection_report",
+                         return_value="projects/001/reports/unified_qa.json"),
+            patch.object(agent, "log_info"),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            agent.run_unified_qa_inspection("001")
+
+        rendered = output.getvalue()
+        # The in-place redraw of the standalone scanner must not reach menu 10 logs.
+        self.assertNotIn("\r", rendered)
+        # 60 item events must not become 60 lines of per-item chatter.
+        self.assertEqual(rendered.count("Memeriksa tautan"), 1)
+        self.assertNotIn("total belum diketahui", rendered)
+        self.assertLessEqual(rendered.count("\n"), 30)
+        # Stage status stays visible while the run is in progress.
+        self.assertIn("[RUNNING] Homepage:", rendered)
+        self.assertIn("[COMPLETED] Homepage:", rendered)
+        self.assertIn("[RUNNING] Link Inspection:", rendered)
+        self.assertIn("[COMPLETED] Link Inspection:", rendered)
+        # Long stages still report factual progress.
+        self.assertIn("20/60", rendered)
+        self.assertIn("40/60", rendered)
+        # Summary, evidence, and the QA report location remain visible.
+        self.assertIn("RINGKASAN HASIL", rendered)
+        self.assertIn("Status      : Passed", rendered)
+        self.assertIn("EV-1", rendered)
+        self.assertIn("Laporan QA  : projects/001/reports/unified_qa.json", rendered)
+
+    def test_unified_workflow_failure_keeps_warning_and_terminal_status(self):
+        result = SimpleNamespace(
+            project_id="001", status=ResultStatus.FAILED,
+            stages=(), evidence_ids=(),
+        )
+
+        def failing_workflow(_config, progress):
+            progress.emit(
+                "Unified Evidence Collection", "failed",
+                "No screenshot evidence.", 0, 1,
+            )
+            return result
+
+        with (
+            patch.object(agent, "load_scanner_config", return_value=SimpleNamespace(
+                project_name="Client", project_id="001"
+            )),
+            patch.object(agent, "run_unified_qa_workflow", side_effect=failing_workflow),
+            patch.object(agent, "save_inspection_report", side_effect=OSError("disk full")),
+            patch.object(agent, "log_warning"),
+            patch.object(agent, "log_info"),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            agent.run_unified_qa_inspection("001")
+
+        rendered = output.getvalue()
+        self.assertIn("[FAILED] Unified Evidence Collection:", rendered)
+        self.assertIn("[FAILED] Report Generation:", rendered)
+        self.assertIn("[FAILED] Unified QA Workflow:", rendered)
+        self.assertIn("[WARNING] Laporan Unified QA gagal disimpan.", rendered)
+        self.assertIn("Status      : Failed", rendered)
+        self.assertNotIn("Laporan QA  :", rendered)
+
+    def test_unified_workflow_access_restriction_shows_stopped_state_and_report_path(self):
+        result = SimpleNamespace(
+            project_id="001", status=ResultStatus.ACCESS_RESTRICTED,
+            stages=(), evidence_ids=(),
+        )
+
+        with (
+            patch.object(agent, "load_scanner_config", return_value=SimpleNamespace(
+                project_name="Client", project_id="001"
+            )),
+            patch.object(agent, "run_unified_qa_workflow", return_value=result),
+            patch.object(agent, "save_inspection_report", return_value="unified.json"),
+            patch.object(agent, "log_info"),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            agent.run_unified_qa_inspection("001")
+
+        rendered = output.getvalue()
+        self.assertIn("[STOPPED] Unified QA Workflow:", rendered)
+        self.assertIn("Status      : Access Restricted", rendered)
+        self.assertIn("Laporan QA  : unified.json", rendered)
+
+    def test_unified_workflow_error_path_keeps_diagnosable_detail(self):
+        with (
+            patch.object(agent, "load_scanner_config", side_effect=ValueError(
+                "konfigurasi proyek rusak"
+            )),
+            patch.object(agent, "log_warning"),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(agent.run_unified_qa_inspection("001"), "001")
+
+        rendered = output.getvalue()
+        self.assertIn("[ERROR] Unified QA tidak dapat dijalankan.", rendered)
+        self.assertIn("Detail: konfigurasi proyek rusak", rendered)
 
 
 

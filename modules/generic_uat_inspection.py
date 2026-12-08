@@ -21,6 +21,7 @@ from core.path_safety import resolve_project_path
 from core.progress_tracking import (
     emit_progress, result_outcome_labels, terminal_status_for_results,
 )
+from core.screenshot_evidence import screenshot_metadata
 
 
 @dataclass(frozen=True)
@@ -281,7 +282,8 @@ def _inspect_generic_uat_impl(
         browser = playwright.chromium.launch()
         context = browser.new_context(
             service_workers="block",
-            viewport={"width": 1365, "height": 768},
+            viewport=config.viewport if config.viewport is not None
+            else {"width": 1365, "height": 768},
         )
         guard.install(context)
         page = context.new_page()
@@ -374,7 +376,9 @@ def _inspect_generic_uat_impl(
                                 screenshot_path,
                                 discovered.url,
                                 discovered.title,
-                                {"inspection": "generic_uat"},
+                                screenshot_metadata(
+                                    {"inspection": "generic_uat"}, page
+                                ),
                             )
 
                 except PlaywrightTimeoutError:

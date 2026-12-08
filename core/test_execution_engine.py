@@ -31,6 +31,7 @@ from core.result_status import ResultStatus
 from core.request_safety import RequestSafetyController, RequestSafetyStop
 from core.playwright_request_guard import PlaywrightRequestGuard
 from core.evidence_manager import register_evidence
+from core.screenshot_evidence import screenshot_metadata
 from core.path_safety import resolve_project_path
 from core.data_paths import APP_ROOT
 from core.security import sanitize_text, sanitize_url
@@ -365,11 +366,14 @@ def _execute_step(step, page, guard, controller, base_url, timeout_ms, evidence_
                 source="test_execution_engine",
                 page_url=page.url,
                 title=f"Execution screenshot step {step.step_number}",
-                metadata={
-                    "test_case_id": test_case_id,
-                    "execution_id": execution_id,
-                    "test_step": step.step_number,
-                },
+                metadata=screenshot_metadata(
+                    {
+                        "test_case_id": test_case_id,
+                        "execution_id": execution_id,
+                        "test_step": step.step_number,
+                    },
+                    page,
+                ),
             )
             evidence_ids.append(rec["evidence_id"])
             return TestStepResult(step.step_number, action, "passed", "Screenshot terdaftar.")

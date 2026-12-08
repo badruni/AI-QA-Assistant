@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
+from core.evidence_manager import list_evidence
 from core.project_manager import create_project
 from core.result_status import ResultStatus
 from modules.frontend_scanner import (
@@ -232,6 +233,15 @@ class TestHomepageInspection(unittest.TestCase):
         self.assertEqual(
             result.screenshot_path.parent,
             (self.project_dir / "evidence" / "screenshots").resolve(),
+        )
+
+        records = list_evidence("HOMEPAGE_TEST")
+        self.assertEqual(len(records), 1)
+        metadata = records[0]["metadata"]
+        self.assertEqual(metadata["inspection"], "frontend_homepage")
+        self.assertEqual(
+            metadata["viewport"], {"width": 1365, "height": 768},
+            "Screenshot evidence must record the viewport the browser used.",
         )
 
     def test_waf_block_page_with_http_200(self):

@@ -20,6 +20,7 @@ from core.path_safety import resolve_project_path
 from core.progress_tracking import (
     emit_progress, result_outcome_labels, terminal_status_for_results,
 )
+from core.screenshot_evidence import screenshot_metadata
 
 DEFAULT_MAX_PAGES = 20
 
@@ -212,7 +213,8 @@ def _discover_website_impl(
         browser = playwright.chromium.launch()
         context = browser.new_context(
             service_workers="block",
-            viewport={"width": 1365, "height": 768},
+            viewport=config.viewport if config.viewport is not None
+            else {"width": 1365, "height": 768},
         )
         guard.install(context)
         page = context.new_page()
@@ -301,7 +303,9 @@ def _discover_website_impl(
                                 screenshot_path,
                                 target_url,
                                 title,
-                                {"page_type": page_type},
+                                screenshot_metadata(
+                                    {"page_type": page_type}, page
+                                ),
                             )
 
                 except PlaywrightTimeoutError:

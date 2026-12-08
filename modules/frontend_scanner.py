@@ -27,6 +27,7 @@ from core.request_safety import (
     RequestSafetyStop,
 )
 from core.result_status import ResultStatus
+from core.screenshot_evidence import screenshot_metadata
 from core.security import has_sensitive_url_query, sanitize_text, sanitize_url
 
 from core.data_paths import PROJECTS_DIR
@@ -82,6 +83,19 @@ class ScannerConfig:
     check_links: bool
     max_requests_per_minute: int
     stop_after_consecutive_403: int
+    viewport: dict | None = None
+
+    def __post_init__(self):
+        if self.viewport is not None:
+            if not isinstance(self.viewport, dict):
+                raise ValueError("Viewport harus berupa objek dengan width dan height.")
+            width = self.viewport.get("width")
+            height = self.viewport.get("height")
+            if width is None or height is None:
+                raise ValueError("Viewport harus memiliki width dan height.")
+            for value in (width, height):
+                if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                    raise ValueError("Width dan height viewport harus bilangan bulat positif.")
 
 
 @dataclass(frozen=True)
@@ -506,10 +520,8 @@ def inspect_homepage(config, timeout_ms=30000, controller=None, progress=None):
         try:
             context = browser.new_context(
                 service_workers="block",
-                viewport={
-                    "width": 1365,
-                    "height": 768,
-                },
+                viewport=config.viewport if config.viewport is not None
+                else {"width": 1365, "height": 768},
             )
 
             try:
@@ -634,7 +646,9 @@ def inspect_homepage(config, timeout_ms=30000, controller=None, progress=None):
                                 screenshot_path,
                                 final_url,
                                 page_title,
-                                {"inspection": "frontend_homepage"},
+                                screenshot_metadata(
+                                    {"inspection": "frontend_homepage"}, page
+                                ),
                             )
 
                     except PlaywrightError:

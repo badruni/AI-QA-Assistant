@@ -1,6 +1,7 @@
 """Read-only A4 print preview for validated semantic QA document content."""
 import math
 import re
+import struct
 import tkinter as tk
 from tkinter import ttk, messagebox
 import tkinter.font as tkfont
@@ -24,6 +25,141 @@ LIGHT_BLUE = "#D9EAF7"
 GRID = "#8A9AA8"
 TEXT = "#202124"
 
+# One screenshot may use at most one content column/page, and one caption
+# line plus its spacing must still fit underneath it.
+CAPTION_RESERVE = 28
+IMAGE_BOX_H = CONTENT_BOTTOM - MARGIN_TOP - CAPTION_RESERVE
+PORTRAIT_IMAGE_W = 470
+VIEWPORT_PATTERN = re.compile(r"(\d+)\s*[x×]\s*(\d+)")
+
+
+def _png_dimensions(path):
+    """Return (width, height) from a PNG IHDR header, or None when unreadable."""
+    try:
+        with open(path, "rb") as handle:
+            header = handle.read(24)
+    except OSError:
+        return None
+    if (
+        len(header) < 24
+        or header[:8] != b"\x89PNG\r\n\x1a\n"
+        or header[12:16] != b"IHDR"
+    ):
+        return None
+    width, height = struct.unpack(">II", header[16:24])
+    if width <= 0 or height <= 0:
+        return None
+    return width, height
+
+
+def _viewport_dimensions(metadata):
+    """Return the recorded viewport size from evidence metadata, if present.
+
+    Only values that were actually stored are used. Nothing is inferred about
+    the device when the metadata is missing or malformed.
+    """
+    if not isinstance(metadata, dict):
+        return None
+    candidate = metadata.get("viewport")
+    if candidate is None:
+        candidate = (metadata.get("viewport_width"), metadata.get("viewport_height"))
+    if not candidate or not isinstance(candidate, (str, dict, list, tuple)):
+        return None
+    if isinstance(candidate, str):
+        match = VIEWPORT_PATTERN.search(candidate)
+        if not match:
+            return None
+        width, height = int(match.group(1)), int(match.group(2))
+    elif isinstance(candidate, dict):
+        try:
+            width, height = int(candidate["width"]), int(candidate["height"])
+        except (KeyError, TypeError, ValueError):
+            return None
+    else:
+        if len(candidate) != 2:
+            return None
+        try:
+            width, height = int(candidate[0]), int(candidate[1])
+        except (TypeError, ValueError):
+            return None
+    if width <= 0 or height <= 0:
+        return None
+    return width, height
+
+
+def _orientation(width, height):
+    """Return 'landscape' or 'portrait'; equal sides are not classified."""
+    if width <= 0 or height <= 0:
+        return None
+    if width > height:
+        return "landscape"
+    if height > width:
+        return "portrait"
+    return None
+
+
+def _fitted_subsample_zoom(width, height, box_width, box_height,
+                           max_denominator=16):
+    """Return (subsample, zoom) integers that shrink an image to fit a box.
+
+    Tk only scales photo images by integer factors. A rational factor
+    ``zoom / subsample`` keeps the original aspect ratio, never crops, and
+    only ever downscales (no stretching). The drawn size always fits the box.
+    """
+    if width <= 0 or height <= 0:
+        return 1, 1
+    exact = min(box_width / width, box_height / height, 1.0)
+    if exact >= 1:
+        return 1, 1
+    candidates = []
+    for denominator in range(1, max_denominator + 1):
+        numerator = int(exact * denominator)
+        while numerator >= 1:
+            drawn_w = math.ceil(width / denominator) * numerator
+            drawn_h = math.ceil(height / denominator) * numerator
+            if drawn_w <= box_width and drawn_h <= box_height:
+                factor = numerator / denominator
+                aspect = abs((drawn_w / drawn_h) - (width / height))
+                candidates.append((factor, numerator, denominator, aspect))
+                break
+            numerator -= 1
+    if not candidates:
+        return max(1, math.ceil(width / box_width),
+                   math.ceil(height / box_height)), 1
+    best_factor = max(item[0] for item in candidates)
+    # Stay near the largest usable factor, then prefer the integer factors
+    # whose ceil rounding distorts the original aspect ratio the least.
+    plausible = [item for item in candidates if item[0] >= best_factor * 0.95]
+    _, numerator, denominator, _ = min(plausible, key=lambda item: item[3])
+    return denominator, numerator
+
+
+def image_layout(metadata, width, height, max_width=CONTENT_W,
+                 max_height=IMAGE_BOX_H, portrait_width=PORTRAIT_IMAGE_W):
+    """Return the page layout for one screenshot without touching the file.
+
+    Device orientation is taken from recorded viewport metadata when it
+    exists; otherwise only the image dimensions decide it. Desktop evidence
+    keeps the full content column (landscape slot) while mobile evidence is
+    bounded to a narrower portrait slot. Aspect ratio is always preserved.
+    """
+    if width <= 0 or height <= 0:
+        return {"width": 0, "height": 0, "orientation": None}
+    viewport = _viewport_dimensions(metadata)
+    orientation = (
+        _orientation(*viewport) if viewport else _orientation(width, height)
+    )
+    box_width = max_width
+    if orientation == "portrait":
+        box_width = min(portrait_width, max_width)
+    subsample, zoom = _fitted_subsample_zoom(width, height, box_width, max_height)
+    return {
+        "width": math.ceil(width / subsample) * zoom,
+        "height": math.ceil(height / subsample) * zoom,
+        "orientation": orientation,
+    }
+
+
 
 class DocumentViewer:
     """A semantic-block A4 renderer. Zoom scales a fixed logical page layout."""
@@ -41,11 +177,28 @@ class DocumentViewer:
 
         self.root = tk.Tk()
         self.root.title(f"Print Preview - {self.content['title']}")
-        self.root.geometry("1100x850")
+        window_width, window_height = self._window_size()
+        self.root.geometry(f"{window_width}x{window_height}")
+        self.zoom_percent = self._fit_zoom(window_width)
         self._fonts = self._make_fonts()
         self.pages = self._paginate()
         self._build()
         self._draw_page()
+
+    def _window_size(self):
+        """Return a preview window size that still fits smaller screens."""
+        screen_width = self.root.winfo_screenwidth()
+        screen_height = self.root.winfo_screenheight()
+        return (
+            max(640, min(1100, screen_width - 80)),
+            max(480, min(850, screen_height - 120)),
+        )
+
+    @staticmethod
+    def _fit_zoom(window_width):
+        """Pick a starting zoom that shows the full page width."""
+        available = max(240, window_width - 70)
+        return max(60, min(100, int(available * 100 / PAGE_W)))
 
     def _make_fonts(self):
         return {
@@ -90,6 +243,32 @@ class DocumentViewer:
     def _new_page(self, pages):
         pages.append([])
         return MARGIN_TOP
+
+    def _evidence_image_path(self, record):
+        """Resolve a registered evidence image inside the project evidence dir."""
+        try:
+            evidence_root = (PROJECTS_DIR / self.project_id / "evidence").resolve()
+            image_path = (evidence_root / record["file_path"]).resolve()
+            image_path.relative_to(evidence_root)
+        except (KeyError, OSError, ValueError):
+            return None
+        if image_path.is_symlink() or image_path.suffix.lower() != ".png":
+            return None
+        return image_path
+
+    def _image_layout(self, evidence_id):
+        """Measure one screenshot for pagination without decoding it in Tk."""
+        record = next((item for item in self.evidence_records
+                       if item.get("evidence_id") == evidence_id), None)
+        if record is None:
+            return None
+        image_path = self._evidence_image_path(record)
+        if image_path is None:
+            return None
+        size = _png_dimensions(image_path)
+        if size is None:
+            return None
+        return image_layout(record.get("metadata"), size[0], size[1])
 
     def _paginate(self):
         pages = [[]]
@@ -191,11 +370,16 @@ class DocumentViewer:
                         y += row_height
                     y += 10
                 elif kind == "image":
-                    image_height = 230
+                    layout = self._image_layout(block["evidence_id"])
+                    image_width = layout["width"] if layout else CONTENT_W
+                    image_height = layout["height"] if layout else 24
                     ensure(image_height + 28)
                     operations.append({
-                        "kind": "image", "x": MARGIN_X, "y": y,
-                        "width": CONTENT_W, "height": image_height,
+                        "kind": "image",
+                        "x": MARGIN_X + max(0, (CONTENT_W - image_width) // 2),
+                        "y": y,
+                        "width": image_width, "height": image_height,
+                        "orientation": layout["orientation"] if layout else None,
                         "evidence_id": block["evidence_id"],
                         "caption": block.get("caption", ""),
                     })
@@ -311,18 +495,19 @@ class DocumentViewer:
                                if item.get("evidence_id") == evidence_id), None)
                 if record and verify_evidence(self.project_id, evidence_id):
                     try:
-                        evidence_root = (PROJECTS_DIR / self.project_id / "evidence").resolve()
-                        image_path = (evidence_root / record["file_path"]).resolve()
-                        image_path.relative_to(evidence_root)
-                        if image_path.is_symlink() or image_path.suffix.lower() != ".png":
+                        image_path = self._evidence_image_path(record)
+                        if image_path is None:
                             raise ValueError("Format evidence tidak didukung.")
                         photo = tk.PhotoImage(file=str(image_path))
-                        max_w = max(1, int(op["width"] * scale))
-                        max_h = max(1, int(op["height"] * scale))
-                        factor = max(1, math.ceil(photo.width() / max_w),
-                                     math.ceil(photo.height() / max_h))
-                        if factor > 1:
-                            photo = photo.subsample(factor, factor)
+                        box_w = max(1, int(op["width"] * scale))
+                        box_h = max(1, int(op["height"] * scale))
+                        subsample, zoom = _fitted_subsample_zoom(
+                            photo.width(), photo.height(), box_w, box_h
+                        )
+                        if subsample > 1:
+                            photo = photo.subsample(subsample, subsample)
+                        if zoom > 1:
+                            photo = photo.zoom(zoom, zoom)
                         self._image_refs.append(photo)
                         self.canvas.create_image(sx(op["x"]), sy(op["y"]),
                                                  anchor="nw", image=photo)

@@ -7,21 +7,14 @@ from pathlib import Path
 _TMP = Path(tempfile.mkdtemp(prefix="tc_test_"))
 _TMP.mkdir(parents=True, exist_ok=True)
 (_TMP / "projects").mkdir(parents=True, exist_ok=True)
-_UNDER_RUNNER = os.environ.get("AI_QA_TEST_RUNNER_ACTIVE") == "1"
-_ORIGINAL_AI_QA_DATA_DIR = os.environ.get("AI_QA_DATA_DIR")
-if not _UNDER_RUNNER:
-    os.environ["AI_QA_DATA_DIR"] = str(_TMP)
 
 import atexit
 
 
 def _restore_ai_qa_data_dir():
-    if _UNDER_RUNNER:
-        return
-    if _ORIGINAL_AI_QA_DATA_DIR is None:
-        os.environ.pop("AI_QA_DATA_DIR", None)
-    else:
-        os.environ["AI_QA_DATA_DIR"] = _ORIGINAL_AI_QA_DATA_DIR
+    _ORIGINAL = os.environ.pop("AI_QA_DATA_DIR", None)
+    if _ORIGINAL:
+        os.environ["AI_QA_DATA_DIR"] = _ORIGINAL
 
 
 atexit.register(_restore_ai_qa_data_dir)
@@ -180,12 +173,20 @@ class TestTestCaseCRUD(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.pid = "CRUD"
         _make_project(self.root, self.pid)
+        self._orig_ai_qa_data_dir = os.environ.get("AI_QA_DATA_DIR")
         os.environ["AI_QA_DATA_DIR"] = str(self.root)
         from unittest.mock import patch
         import core.project_manager as pm
         self.pm_patch = patch.object(pm, "PROJECTS_DIR", self.root)
         self.pm_patch.start()
         self.addCleanup(self.pm_patch.stop)
+        self.addCleanup(self._restore_ai_qa_data_dir)
+
+    def _restore_ai_qa_data_dir(self):
+        if self._orig_ai_qa_data_dir is None:
+            os.environ.pop("AI_QA_DATA_DIR", None)
+        else:
+            os.environ["AI_QA_DATA_DIR"] = self._orig_ai_qa_data_dir
 
     def test_create_and_get(self):
         tc = create_test_case(
@@ -240,12 +241,20 @@ class TestApproveTestCase(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.pid = "APPR"
         _make_project(self.root, self.pid)
+        self._orig_ai_qa_data_dir = os.environ.get("AI_QA_DATA_DIR")
         os.environ["AI_QA_DATA_DIR"] = str(self.root)
         from unittest.mock import patch
         import core.project_manager as pm
         self.pm_patch = patch.object(pm, "PROJECTS_DIR", self.root)
         self.pm_patch.start()
         self.addCleanup(self.pm_patch.stop)
+        self.addCleanup(self._restore_ai_qa_data_dir)
+
+    def _restore_ai_qa_data_dir(self):
+        if self._orig_ai_qa_data_dir is None:
+            os.environ.pop("AI_QA_DATA_DIR", None)
+        else:
+            os.environ["AI_QA_DATA_DIR"] = self._orig_ai_qa_data_dir
 
     def _case(self, steps, automation="needs_review"):
         return create_test_case(
