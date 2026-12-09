@@ -1,16 +1,14 @@
-
 import json
 import re
-
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
+
 from core.path_safety import resolve_project_directory, resolve_project_path
 from core.security import has_sensitive_url_query
-
+from core.data_paths import PROJECTS_DIR, get_projects_dir
 
 ROOT = Path(__file__).resolve().parent.parent
-from core.data_paths import PROJECTS_DIR
 TEMPLATE_FILE = ROOT / "config" / "project_template.json"
 
 PROJECT_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -73,18 +71,26 @@ def validate_url(url, required=True):
     return url
 
 
-def list_projects():
-    """Mengambil daftar proyek yang sudah terdaftar."""
+def list_projects(client_id=None):
+    """Mengambil daftar proyek yang sudah terdaftar.
+
+    Args:
+        client_id: Optional client identifier. If provided, only projects
+            within the client's namespace are returned. If None (default),
+            all projects in the legacy single-tenant namespace are returned.
+    """
+
+    projects_dir = PROJECTS_DIR if client_id is None else get_projects_dir(client_id)
 
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 
     projects = []
 
-    for folder in PROJECTS_DIR.iterdir():
+    for folder in projects_dir.iterdir():
 
         try:
             safe_folder = resolve_project_directory(
-                PROJECTS_DIR, folder.name, require_exists=True
+                projects_dir, folder.name, require_exists=True
             )
         except (ValueError, FileNotFoundError, OSError):
             continue
@@ -103,16 +109,15 @@ def list_projects():
 
             if config.get("project_id") != folder.name:
                 continue
-
-            projects.append({
-                "project_id": config["project_id"],
-                "project_name": config.get("project_name", ""),
-                "base_url": config.get("base_url", ""),
-                "cms_url": config.get("cms_url", "")
-            })
-
         except (OSError, json.JSONDecodeError, TypeError):
             continue
+
+        projects.append({
+            "project_id": config["project_id"],
+            "project_name": config.get("project_name", ""),
+            "base_url": config.get("base_url", ""),
+            "cms_url": config.get("cms_url", "")
+        })
 
     return sorted(
         projects,
@@ -120,8 +125,14 @@ def list_projects():
     )
 
 
-def create_project(project_id, project_name, base_url, cms_url=""):
-    """Membuat proyek klien beserta folder standarnya."""
+def create_project(project_id, project_name, base_url, cms_url="", client_id=None):
+    """Membuat proyek klien beserta folder standarnya.
+
+    Args:
+        client_id: Optional client identifier. If provided, the project
+            will be created within the client's namespace. If None (default),
+            the project will be created in the legacy single-tenant namespace.
+    """
 
     validate_project_id(project_id)
 
@@ -132,10 +143,12 @@ def create_project(project_id, project_name, base_url, cms_url=""):
     base_url = validate_url(base_url)
     cms_url = validate_url(cms_url, required=False)
 
+    projects_dir = PROJECTS_DIR if client_id is None else get_projects_dir(client_id)
+
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 
     project_dir = resolve_project_directory(
-        PROJECTS_DIR, project_id, require_exists=False
+        projects_dir, project_id, require_exists=False
     )
 
     if project_dir.exists():
@@ -191,10 +204,20 @@ def create_project(project_id, project_name, base_url, cms_url=""):
     return project_dir
 
 
-def get_project(project_id):
-    """Mengambil konfigurasi satu proyek."""
+def get_project(project_id, client_id=None):
+    """Mengambil konfigurasi satu proyek.
 
-    project_dir = resolve_project_directory(PROJECTS_DIR, project_id)
+    Args:
+        client_id: Optional client identifier. If provided, the project
+            will be looked up within the client's namespace. If None (default),
+            the project will be looked up in the legacy single-tenant namespace.
+    """
+
+    projects_dir = PROJECTS_DIR if client_id is None else get_projects_dir(client_id)
+
+    project_dir = resolve_project_directory(
+        projects_dir, project_id
+    )
     config_file = resolve_project_path(project_dir, "project_config.json")
 
     if not config_file.is_file():
@@ -211,14 +234,28 @@ def get_project(project_id):
     return config
 
 
-def get_project_directory(project_id, require_exists=True):
-    """Return the canonical, contained directory for a project ID."""
+def get_project_directory(project_id, client_id=None, require_exists=True):
+    """Return the canonical, contained directory for a project ID.
+
+    Args:
+        client_id: Optional client identifier. If provided, the directory
+            will be resolved within the client's namespace. If None (default),
+            the directory will be resolved in the legacy single-tenant namespace.
+    """
+    projects_dir = PROJECTS_DIR if client_id is None else get_projects_dir(client_id)
     return resolve_project_directory(
-        PROJECTS_DIR, project_id, require_exists=require_exists
+        projects_dir, project_id, require_exists=require_exists
     )
 
 
-def get_project_path(project_id, *parts):
-    """Return a safe path below an existing project's directory."""
-    project_dir = get_project_directory(project_id)
+def get_project_path(project_id, client_id=None, *parts):
+    """Return a safe path below an existing project's directory.
+
+    Args:
+        client_id: Optional client identifier. If provided, the path
+            will be resolved within the client's namespace. If None (default),
+            the path will be resolved in the legacy single-tenant namespace.
+    """
+    projects_dir = PROJECTS_DIR if client_id is None else get_projects_dir(client_id)
+    project_dir = resolve_project_directory(projects_dir, project_id)
     return resolve_project_path(project_dir, *parts)

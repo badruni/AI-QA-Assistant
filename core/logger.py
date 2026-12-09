@@ -1,12 +1,10 @@
 from core.security import sanitize_text as sanitize_sensitive_text
 from core.path_safety import resolve_project_directory, resolve_project_path
+from core.data_paths import get_projects_dir, PROJECTS_DIR, SYSTEM_LOG_DIR
 from datetime import datetime
 from pathlib import Path
 import re
 import threading
-import traceback
-
-from core.data_paths import PROJECTS_DIR, SYSTEM_LOG_DIR
 
 MAX_LOG_SIZE = 5 * 1024 * 1024  # 5 MB
 _WRITE_LOCK = threading.Lock()
@@ -54,6 +52,27 @@ def sanitize_text(value):
     return sanitize_sensitive_text(value)
 
 
+def _validate_client_id(client_id):
+    """Validasi client_id menggunakan yang sudah ada di data_paths."""
+    from core.data_paths import _validate_client_id as _vid
+    return _vid(client_id)
+
+
+def _get_client_log_dir(client_id=None):
+    """Kembalikan direktori log berdasarkan client_id.
+
+    - client_id=None  (default): legacy mode, PROJECTS_DIR/project_id/logs
+    - client_id eksplisit: get_projects_dir(client_id)/project_id/logs
+    """
+    if client_id is None:
+        return PROJECTS_DIR
+    # Pastikan client_id valid
+    try:
+        _validate_client_id(client_id)
+    except ValueError:
+        return PROJECTS_DIR  # fallback ke legacy
+    return get_projects_dir(client_id)
+
 
 def _get_log_path(folder, prefix, incoming_size=0):
     """Menentukan file log harian berdasarkan batas ukuran."""
@@ -80,7 +99,6 @@ def _get_log_path(folder, prefix, incoming_size=0):
             return path
 
         part += 1
-
 
     while True:
         if part == 1:
@@ -131,7 +149,6 @@ def _write_record(folder, prefix, content):
 
             with path.open("a", encoding="utf-8") as file:
                 file.write(record)
-
     except OSError as error:
         print(
             "[LOG ERROR] Tidak dapat menulis log. "
@@ -189,9 +206,16 @@ def write_project_log(
     explanation,
     causes=None,
     actions=None,
-    exception=None
+    exception=None,
+    client_id=None
 ):
-    """Menulis Project Log ke folder website yang sesuai."""
+    """Menulis Project Log ke folder website yang sesuai.
+
+    Args:
+        client_id: Optional client identifier. If provided, the log will be
+            written to the client's namespace. If None (default), the log
+            will be written to the legacy project directory.
+    """
     # Mencegah nama project digunakan untuk keluar dari folder projects.
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(project_id)):
         log_error(
@@ -200,18 +224,10 @@ def write_project_log(
         )
         return
 
-    try:
-        project_folder = resolve_project_directory(
-            PROJECTS_DIR,
-            project_id,
-            require_exists=False
-        )
-    except (ValueError, OSError):
-        log_error(
-            "Menulis Project Log",
-            "Folder proyek tidak aman. Project Log tidak ditulis."
-        )
-        return
+    projects_dir = get_projects_dir(client_id)
+    project_folder = resolve_project_directory(
+        projects_dir, project_id, require_exists=False
+    )
 
     log_folder = project_folder / "logs"
 
@@ -261,11 +277,7 @@ def log_warning(activity, explanation, actions=None):
 
 
 def log_error(
-    activity,
-    explanation,
-    causes=None,
-    actions=None,
-    exception=None
+    activity, explanation, causes=None, actions=None, exception=None
 ):
     write_log(
         "ERROR", activity, explanation,
@@ -293,8 +305,7 @@ def log_exception(activity, exception, explanation, actions=None):
             "Baca System Log terbaru.",
             "Periksa file dan konfigurasi yang terkait.",
             "Jika belum terselesaikan, kirim log kepada developer."
-        ],
-        exception=technical_details
+        ]
     )
 
 
@@ -306,8 +317,7 @@ def project_log_warning(
     project_id, activity, explanation, actions=None
 ):
     write_project_log(
-        project_id, "WARNING", activity, explanation,
-        actions=actions
+        project_id, "WARNING", activity, explanation, actions=actions
     )
 
 
@@ -344,6 +354,5 @@ def project_log_exception(
             "Baca Project Log terbaru.",
             "Periksa kembali konfigurasi project.",
             "Jika belum terselesaikan, kirim log kepada developer."
-        ],
-        exception=technical_details
+        ]
     )

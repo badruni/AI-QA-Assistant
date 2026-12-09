@@ -28,7 +28,7 @@ def _restore_ai_qa_data_dir():
 
 atexit.register(_restore_ai_qa_data_dir)
 
-from core import project_manager, report_manager
+from core import project_manager, report_manager, evidence_manager
 from core.test_case_model import (
     TestCase, ReviewStatus, set_test_case_review, get_test_case,
     create_test_case, list_test_cases,
@@ -193,6 +193,9 @@ class TestDocumentLifecycleAndGuide(unittest.TestCase):
         self.gm = patch.object(gen, "PROJECTS_DIR", self.root)
         self.gm.start()
         self.addCleanup(self.gm.stop)
+        self.em = patch.object(evidence_manager, "PROJECTS_DIR", self.root)
+        self.em.start()
+        self.addCleanup(self.em.stop)
 
     def test_four_document_types(self):
         self.assertEqual(set(CONTENT_TYPES), {"UAT", "UAT_Web", "UAT_CMS", "User_Guide_Web", "User_Guide_CMS"})

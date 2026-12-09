@@ -5,10 +5,53 @@ back to the source repository.
 """
 
 import os
+import re
 from pathlib import Path
 
 
 APP_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _validate_client_id(client_id):
+    """Validate client_id for path safety.
+
+    - None: legacy mode (single-tenant)
+    - Empty string or invalid: raise ValueError
+    - Valid alphanumeric/underscore/hyphen strings: allowed as client_id
+    """
+    if client_id is None:
+        return None  # legacy mode
+    if not isinstance(client_id, str):
+        raise ValueError("client_id harus berupa string atau None.")
+    # Tolak separator dan traversal
+    if "\\" in client_id or "/" in client_id or ".." in client_id:
+        raise ValueError("client_id tidak boleh mengandung separator atau traversal.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", client_id):
+        raise ValueError(
+            "client_id hanya boleh berisi huruf, angka, underscore, dan "
+            "tanda hubung, maksimal 64 karakter."
+        )
+    return client_id
+
+
+def get_projects_dir(client_id=None):
+    """Kembalikan direktori proyek berdasarkan client_id.
+
+    - client_id=None  (default): path legacy DataRoot/projects
+      (kompatibel dengan single-tenant lama).
+    - client_id eksplisit: DataRoot/clients/<client_id>/projects
+      (untuk multi-klien).
+
+    Validasi client_id dilakukan oleh _validate_client_id.
+    Jika client_id=None, perilaku lama tetap berjalan tanpa
+    memodifikasi DATA_ROOT atau struktur folder.
+    """
+    validated = _validate_client_id(client_id)
+    if validated is None:
+        # Legacy mode: tetap gunakan DATA_ROOT / "projects"
+        return DATA_ROOT / "projects"
+    # Multi-client mode: clients/<client_id>/projects
+    return DATA_ROOT / "clients" / validated / "projects"
 
 
 def get_data_root():
@@ -41,5 +84,5 @@ def get_data_root():
 
 
 DATA_ROOT = get_data_root()
-PROJECTS_DIR = DATA_ROOT / "projects"
+PROJECTS_DIR = get_projects_dir()  # default: legacy mode, None
 SYSTEM_LOG_DIR = DATA_ROOT / "logs"

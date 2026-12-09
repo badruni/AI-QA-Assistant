@@ -314,6 +314,7 @@ class TestExecutionEngine(unittest.TestCase):
         """T-02: navigate + title inspection + screenshot all pass."""
         from unittest.mock import patch
         import core.project_manager as pm
+        import core.evidence_manager as em
 
         projects_root = self.project_dir / "projects"
         project = projects_root / "EXE"
@@ -326,6 +327,9 @@ class TestExecutionEngine(unittest.TestCase):
             TestStep(step_number=2, action="inspect", target="document.title"),
             TestStep(step_number=3, action="screenshot", target="full"),
         ]
+        em_patch = patch.object(em, "PROJECTS_DIR", projects_root)
+        em_patch.start()
+        self.addCleanup(em_patch.stop)
         with patch.object(pm, "PROJECTS_DIR", projects_root):
             res = execute_test_case(
                 self._tc(steps), self.origin + "/", project, timeout_ms=5000

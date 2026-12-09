@@ -30,7 +30,7 @@ def _restore_ai_qa_data_dir():
 
 atexit.register(_restore_ai_qa_data_dir)
 
-from core import project_manager, report_manager
+from core import project_manager, report_manager, evidence_manager
 from core.test_case_model import create_test_case, set_test_case_review, get_test_case
 from core.test_run_manager import create_test_run, execute_test_run
 from core.document_manager import create_document, approve_document, acknowledge_unverified
@@ -64,6 +64,8 @@ class TestUATPageMapping(unittest.TestCase):
         self.pm.start(); self.addCleanup(self.pm.stop)
         self.gm = patch.object(gen, "PROJECTS_DIR", self.root)
         self.gm.start(); self.addCleanup(self.gm.stop)
+        self.em = patch.object(evidence_manager, "PROJECTS_DIR", self.root)
+        self.em.start(); self.addCleanup(self.em.stop)
 
     def test_uat_page_from_unified_qa(self):
         (self.pdir / "reports" / "unified_qa.json").write_text(json.dumps({
@@ -100,6 +102,8 @@ class TestEvidenceTraceability(unittest.TestCase):
         self.pm.start(); self.addCleanup(self.pm.stop)
         self.gm = patch.object(gen, "PROJECTS_DIR", self.root)
         self.gm.start(); self.addCleanup(self.gm.stop)
+        self.em = patch.object(evidence_manager, "PROJECTS_DIR", self.root)
+        self.em.start(); self.addCleanup(self.em.stop)
 
     def test_evidence_registration_and_hash(self):
         ss = self.pdir / "evidence" / "screenshots" / "x.png"
@@ -192,6 +196,8 @@ class TestGuideDOCXExport(unittest.TestCase):
         self.pm.start(); self.addCleanup(self.pm.stop)
         self.gm = patch.object(gen, "PROJECTS_DIR", self.root)
         self.gm.start(); self.addCleanup(self.gm.stop)
+        self.em = patch.object(evidence_manager, "PROJECTS_DIR", self.root)
+        self.em.start(); self.addCleanup(self.em.stop)
         (self.pdir / "reports" / "unified_qa.json").write_text(json.dumps({
             "project_id": self.pid, "inspection_type": "unified_qa",
             "result": {"website_discovery": {"pages": [

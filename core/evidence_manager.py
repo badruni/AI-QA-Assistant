@@ -10,8 +10,9 @@ from pathlib import Path
 import tempfile
 from uuid import uuid4
 
-from core.project_manager import PROJECTS_DIR, get_project, get_project_directory, validate_project_id
-from core.path_safety import resolve_project_path
+from core.project_manager import PROJECTS_DIR, get_project, validate_project_id
+from core.path_safety import resolve_project_directory, resolve_project_path
+from core.data_paths import get_projects_dir
 from core.security import sanitize_text, sanitize_url
 
 
@@ -50,10 +51,40 @@ def _safe_metadata(value, key=None):
     raise ValueError("Metadata evidence hanya boleh berisi data JSON sederhana.")
 
 
-def _project_evidence_dir(project_id):
+def _resolve_project_dir(project_id, client_id=None):
+    """Resolve an existing project directory in the requested namespace.
+
+    For an explicit client_id, get_projects_dir() performs the only client_id
+    validation rule used by the application and get_project() confirms the
+    project identity inside that client namespace.
+
+    For client_id=None the legacy module-level PROJECTS_DIR is used so that
+    existing single-tenant callers (and tests that patch PROJECTS_DIR) keep
+    their behaviour. There is no fallback from a client namespace to legacy.
+    """
     validate_project_id(project_id)
-    get_project(project_id)
-    project_dir = get_project_directory(project_id)
+    if client_id is not None:
+        get_project(project_id, client_id=client_id)
+        projects_dir = get_projects_dir(client_id)
+    else:
+        projects_dir = PROJECTS_DIR
+    project_dir = resolve_project_directory(
+        projects_dir, project_id, require_exists=True
+    )
+    config_file = resolve_project_path(project_dir, "project_config.json")
+    if not config_file.is_file():
+        raise FileNotFoundError(f"Proyek tidak ditemukan: {project_id}")
+    try:
+        config = json.loads(config_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError("Identitas proyek tidak sesuai dengan folder.") from error
+    if config.get("project_id") != project_id:
+        raise ValueError("Identitas proyek tidak sesuai dengan folder.")
+    return project_dir
+
+
+def _project_evidence_dir(project_id, client_id=None):
+    project_dir = _resolve_project_dir(project_id, client_id=client_id)
     evidence_dir = resolve_project_path(project_dir, "evidence")
     evidence_dir.mkdir(parents=True, exist_ok=True)
     return project_dir, resolve_project_path(project_dir, "evidence")
@@ -186,8 +217,14 @@ def register_evidence(
     title="",
     related_finding_ids=(),
     metadata=None,
+    client_id=None,
 ):
-    """Register an existing file located inside this project's evidence folder."""
+    """Register an existing file located inside this project's evidence folder.
+
+    When client_id is provided, the project and its evidence index are resolved
+    inside that client's namespace (DataRoot/clients/<client_id>/projects).
+    When client_id is None, the legacy single-tenant location is used.
+    """
     if evidence_type not in _ALLOWED_TYPES:
         raise ValueError("evidence_type harus 'screenshot' atau 'attachment'.")
     if not isinstance(source, str) or not source.strip() or len(source) > 64:
@@ -201,7 +238,9 @@ def register_evidence(
     if metadata is not None and not isinstance(metadata, dict):
         raise ValueError("metadata harus berupa dictionary.")
 
-    project_dir, evidence_dir = _project_evidence_dir(project_id)
+    project_dir, evidence_dir = _project_evidence_dir(
+        project_id, client_id=client_id
+    )
     original_path = Path(file_path)
     if original_path.is_symlink() or getattr(original_path, "is_junction", lambda: False)():
         raise ValueError("Symlink tidak diizinkan sebagai evidence.")
@@ -250,16 +289,16 @@ def register_evidence(
     return record
 
 
-def list_evidence(project_id):
+def list_evidence(project_id, client_id=None):
     """Return registered evidence metadata without modifying stored files."""
-    _, evidence_dir = _project_evidence_dir(project_id)
+    _, evidence_dir = _project_evidence_dir(project_id, client_id=client_id)
     payload = _load_index(evidence_dir / _INDEX_NAME, project_id)
     return tuple(payload["evidence"])
 
 
-def verify_evidence(project_id, evidence_id):
+def verify_evidence(project_id, evidence_id, client_id=None):
     """Verify that the indexed file still exists and matches its SHA-256."""
-    _, evidence_dir = _project_evidence_dir(project_id)
+    _, evidence_dir = _project_evidence_dir(project_id, client_id=client_id)
     payload = _load_index(evidence_dir / _INDEX_NAME, project_id)
     record = next(
         (item for item in payload["evidence"] if item.get("evidence_id") == evidence_id),

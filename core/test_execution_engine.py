@@ -791,14 +791,16 @@ def open_manual_browser_session(
             + sanitize_text(str(reason or "authorization_invalid"))
         )
 
-    profile_path = Path(profile_dir)
-    profile_path.mkdir(parents=True, exist_ok=True)
+    profile_path = Path(profile_dir).resolve()
+
+    # Validate that profile is not inside the application repository
     try:
         profile_path.resolve().relative_to(APP_ROOT.resolve())
+    except ValueError:
         raise ValueError("Browser profile tidak boleh berada di repository.")
-    except ValueError as exc:
-        if "tidak boleh" in str(exc):
-            raise
+
+    # Create directory only after all validation passes
+    profile_path.mkdir(parents=True, exist_ok=True)
 
     controller = RequestSafetyController(
         max_requests_per_minute=10, stop_after_consecutive_403=3
