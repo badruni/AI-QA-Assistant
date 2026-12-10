@@ -9,17 +9,11 @@ Thumbs.db
 .venv-scanner/
 
 # Data lokal dan data klien — jangan unggah ke GitHub
-# /projects/
-# /logs/
-# /reports/
-# /backups/
-# /log.txt
 
 # File log dan konfigurasi rahasia
 *.log
 .env.*
 !.env.example
-# Local source-review archives and extracted snapshots (keep out of Git)
 # Local source-review archives and extracted snapshots (keep out of Git)
 /batch_scripts/documentation_generator_source_review/
 /batch_scripts/documentation_layout_source_20261118_154020/
@@ -27,7 +21,6 @@ Thumbs.db
 /batch_scripts/documentation_layout_source_review.zip/test-results/
 /handover/
 /batch_scripts/.feature_02_delivery_state.json
-/test-results/
 
 # Local project data and runtime files - NEVER upload
 /projects/
@@ -41,3 +34,24 @@ Thumbs.db
 /DEPENDENCY_IMPORT_AUDIT.txt
 # Local development batch scripts are archived outside this repository.
 /batch_scripts/
+
+# --- P0.4 Git hygiene hardening (2026-12-10) ---
+# Browser profiles contain cookies, sessions, Login Data and Web Data.
+/browser_profile/
+/browser_profile_protected/
+
+# Local exports and documentation ZIP archives.
+/exports/
+/docs/*.zip
+
+# Temporary source/document backups.
+*.bak
+*.backup
+*.fixed
+
+# Pytest cache and runtime artifacts.
+.pytest_cache/
+/runtime/
+
+# NOTE: .opencode/ is intentionally NOT ignored.
+# .opencode/opencode-fallback.jsonc must remain trackable.
