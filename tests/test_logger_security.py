@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from core import logger
+from core import data_paths, logger
 from core.security import sanitize_text as security_sanitize_text
 
 
@@ -24,6 +24,9 @@ class TestLoggerSecurityIntegration(unittest.TestCase):
         self.projects_patch = patch.object(logger, "PROJECTS_DIR", self.root / "projects")
         self.projects_patch.start()
         self.addCleanup(self.projects_patch.stop)
+        self.data_patch = patch.object(data_paths, "DATA_ROOT", self.root)
+        self.data_patch.start()
+        self.addCleanup(self.data_patch.stop)
 
     def test_system_log_redacts_password(self):
         secret = "SYSTEM_FAKE_PASSWORD_98765"
