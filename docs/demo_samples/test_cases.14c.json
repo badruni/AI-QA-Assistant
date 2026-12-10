@@ -1,0 +1,165 @@
+[
+  {
+    "test_case_id": "TC-CP14CDEMO-20261207-0001",
+    "project_id": "CP14CDEMO",
+    "title": "Page load: http://127.0.0.1:8000/",
+    "description": "Skenario otomatis berdasarkan Website Discovery: memeriksa halaman dapat diakses.",
+    "category": "page_load",
+    "source_pages": [
+      "http://127.0.0.1:8000/"
+    ],
+    "preconditions": [
+      "Website dapat diakses."
+    ],
+    "steps": [
+      {
+        "step_number": 1,
+        "action": "navigate",
+        "target": "http://127.0.0.1:8000/",
+        "value": "",
+        "expected": "Halaman dapat diakses dan merespons HTTP 2xx."
+      },
+      {
+        "step_number": 2,
+        "action": "inspect",
+        "target": "document.title",
+        "value": "",
+        "expected": "Judul halaman tersedia."
+      },
+      {
+        "step_number": 3,
+        "action": "screenshot",
+        "target": "",
+        "value": "",
+        "expected": "Screenshot halaman terdaftar sebagai evidence eksekusi."
+      }
+    ],
+    "expected_result": "Halaman merespons HTTP 2xx dan judul tersedia.",
+    "automation_status": "executable",
+    "review_status": "approved",
+    "reviewed_by": "CP14C reviewer",
+    "reviewed_at": "2026-12-07T03:59:41.523887+00:00",
+    "review_note": "Local demo approval",
+    "generated_by": "rule_based",
+    "confidence": "low",
+    "created_at": "2026-12-07T03:59:41.381907+00:00",
+    "updated_at": "2026-12-07T03:59:41.523887+00:00"
+  },
+  {
+    "test_case_id": "TC-CP14CDEMO-20261207-0002",
+    "project_id": "CP14CDEMO",
+    "title": "Image inspection: verify images load",
+    "description": "Skenario otomatis: memeriksa seluruh gambar merespons HTTP 2xx dan dapat didekode.",
+    "category": "image_check",
+    "source_pages": [
+      "http://127.0.0.1:8000/"
+    ],
+    "preconditions": [
+      "Halaman dapat diakses."
+    ],
+    "steps": [
+      {
+        "step_number": 1,
+        "action": "navigate",
+        "target": "http://127.0.0.1:8000/",
+        "value": "",
+        "expected": "Halaman dapat diakses dan merespons HTTP 2xx."
+      },
+      {
+        "step_number": 2,
+        "action": "inspect",
+        "target": "img",
+        "value": "",
+        "expected": "Semua gambar valid."
+      }
+    ],
+    "expected_result": "Semua gambar merespons HTTP 2xx dan dapat didekode browser.",
+    "automation_status": "executable",
+    "review_status": "approved",
+    "reviewed_by": "CP14C reviewer",
+    "reviewed_at": "2026-12-07T03:59:41.544853+00:00",
+    "review_note": "Local demo approval",
+    "generated_by": "rule_based",
+    "confidence": "high",
+    "created_at": "2026-12-07T03:59:41.397124+00:00",
+    "updated_at": "2026-12-07T03:59:41.544853+00:00"
+  },
+  {
+    "test_case_id": "TC-CP14CDEMO-20261207-0003",
+    "project_id": "CP14CDEMO",
+    "title": "Link inspection: verify internal links",
+    "description": "Skenario otomatis: memeriksa seluruh tautan pada halaman.",
+    "category": "link_check",
+    "source_pages": [
+      "http://127.0.0.1:8000/"
+    ],
+    "preconditions": [
+      "Halaman dapat diakses."
+    ],
+    "steps": [
+      {
+        "step_number": 1,
+        "action": "navigate",
+        "target": "http://127.0.0.1:8000/",
+        "value": "",
+        "expected": "Halaman dapat diakses dan merespons HTTP 2xx."
+      },
+      {
+        "step_number": 2,
+        "action": "inspect",
+        "target": "a[href]",
+        "value": "",
+        "expected": "Semua tautan valid."
+      }
+    ],
+    "expected_result": "Tautan internal merespons HTTP 2xx; anchor memiliki target pada halaman.",
+    "automation_status": "executable",
+    "review_status": "approved",
+    "reviewed_by": "CP14C reviewer",
+    "reviewed_at": "2026-12-07T03:59:41.565596+00:00",
+    "review_note": "Local demo approval",
+    "generated_by": "rule_based",
+    "confidence": "high",
+    "created_at": "2026-12-07T03:59:41.431434+00:00",
+    "updated_at": "2026-12-07T03:59:41.565596+00:00"
+  },
+  {
+    "test_case_id": "TC-CP14CDEMO-20261207-0004",
+    "project_id": "CP14CDEMO",
+    "title": "UI structure: verify key components present",
+    "description": "Skenario otomatis (heuristic): memeriksa keberadaan navigasi dan tombol.",
+    "category": "ui_component",
+    "source_pages": [
+      "http://127.0.0.1:8000/"
+    ],
+    "preconditions": [
+      "Halaman dapat diakses."
+    ],
+    "steps": [
+      {
+        "step_number": 1,
+        "action": "navigate",
+        "target": "http://127.0.0.1:8000/",
+        "value": "",
+        "expected": "Halaman dapat diakses dan merespons HTTP 2xx."
+      },
+      {
+        "step_number": 2,
+        "action": "inspect",
+        "target": "nav, button",
+        "value": "",
+        "expected": "Komponen terdeteksi."
+      }
+    ],
+    "expected_result": "Elemen navigasi dan tombol terdeteksi pada halaman.",
+    "automation_status": "executable",
+    "review_status": "approved",
+    "reviewed_by": "CP14C reviewer",
+    "reviewed_at": "2026-12-07T03:59:45.817343+00:00",
+    "review_note": "Second-pass approval",
+    "generated_by": "rule_based",
+    "confidence": "medium",
+    "created_at": "2026-12-07T03:59:41.468574+00:00",
+    "updated_at": "2026-12-07T03:59:45.817343+00:00"
+  }
+]

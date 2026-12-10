@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "project_id": "CP14CDEMO",
+  "evidence": [
+    {
+      "evidence_id": "EV-20261207T035934938518Z-74656d4b",
+      "project_id": "CP14CDEMO",
+      "evidence_type": "screenshot",
+      "source": "frontend_scanner",
+      "title": "MyDreamZone — Cars · Family · Passion",
+      "page_url": "http://127.0.0.1:8000/",
+      "file_path": "screenshots/homepage_20261207_105933_324709.png",
+      "file_size": 1010419,
+      "sha256": "9ce087d35a9eb3c16a05f49d97b9c1427516649a1a6ec1a27780e3bbaf81f404",
+      "created_at": "2026-12-07T03:59:34.938518+00:00",
+      "related_finding_ids": [],
+      "metadata": {
+        "inspection": "frontend_homepage"
+      }
+    },
+    {
+      "evidence_id": "EV-20261207T035939005005Z-e7294491",
+      "project_id": "CP14CDEMO",
+      "evidence_type": "screenshot",
+      "source": "website_discovery",
+      "title": "MyDreamZone — Cars · Family · Passion",
+      "page_url": "http://127.0.0.1:8000/",
+      "file_path": "screenshots/discovery_20261207_105937_01.png",
+      "file_size": 1010419,
+      "sha256": "9ce087d35a9eb3c16a05f49d97b9c1427516649a1a6ec1a27780e3bbaf81f404",
+      "created_at": "2026-12-07T03:59:39.005005+00:00",
+      "related_finding_ids": [],
+      "metadata": {
+        "page_type": "homepage"
+      }
+    },
+    {
+      "evidence_id": "EV-20261207T035940159156Z-c80681d2",
+      "project_id": "CP14CDEMO",
+      "evidence_type": "screenshot",
+      "source": "generic_uat_inspection",
+      "title": "MyDreamZone — Cars · Family · Passion",
+      "page_url": "http://127.0.0.1:8000/",
+      "file_path": "screenshots/generic_uat_20261207_105939_01.png",
+      "file_size": 1010419,
+      "sha256": "9ce087d35a9eb3c16a05f49d97b9c1427516649a1a6ec1a27780e3bbaf81f404",
+      "created_at": "2026-12-07T03:59:40.159156+00:00",
+      "related_finding_ids": [],
+      "metadata": {
+        "inspection": "generic_uat"
+      }
+    },
+    {
+      "evidence_id": "EV-20261207T035942947626Z-62e4911d",
+      "project_id": "CP14CDEMO",
+      "evidence_type": "screenshot",
+      "source": "test_execution_engine",
+      "title": "Execution screenshot step 3",
+      "page_url": "http://127.0.0.1:8000/",
+      "file_path": "screenshots/exec_20261207_035942_617934_03.png",
+      "file_size": 1010419,
+      "sha256": "9ce087d35a9eb3c16a05f49d97b9c1427516649a1a6ec1a27780e3bbaf81f404",
+      "created_at": "2026-12-07T03:59:42.947626+00:00",
+      "related_finding_ids": [],
+      "metadata": {
+        "test_case_id": "TC-CP14CDEMO-20261207-0001",
+        "execution_id": "EX-CP14CDEMO-20261207T035941616846Z-cb02cc",
+        "test_step": 3
+      }
+    },
+    {
+      "evidence_id": "EV-20261207T035947100692Z-97d5c70c",
+      "project_id": "CP14CDEMO",
+      "evidence_type": "screenshot",
+      "source": "test_execution_engine",
+      "title": "Execution screenshot step 3",
+      "page_url": "http://127.0.0.1:8000/",
+      "file_path": "screenshots/exec_20261207_035946_771069_03.png",
+      "file_size": 1010419,
+      "sha256": "9ce087d35a9eb3c16a05f49d97b9c1427516649a1a6ec1a27780e3bbaf81f404",
+      "created_at": "2026-12-07T03:59:47.100692+00:00",
+      "related_finding_ids": [],
+      "metadata": {
+        "test_case_id": "TC-CP14CDEMO-20261207-0001",
+        "execution_id": "EX-CP14CDEMO-20261207T035945878256Z-3f3206",
+        "test_step": 3
+      }
+    }
+  ]
+}

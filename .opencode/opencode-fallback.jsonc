@@ -1,0 +1,16 @@
+{
+  "enabled": true,
+  "retry_on_errors": [401, 402, 429, 500, 502, 503, 504],
+  "retryable_error_patterns": [],
+  "max_fallback_attempts": 10,
+  "cooldown_seconds": 60,
+  "timeout_seconds": 30,
+  "notify_on_fallback": true,
+  "fallback_models": [
+    "opencode/deepseek-v4.1-flash-free",
+    "opencode/nemotron-3.5-lightning-free",
+    "openrouter/nvidia/nemotron-3.5-lightning:free",
+    "openrouter/recursive/flint-v1.1:free",
+    "openrouter/particle-ai/particle-1:free"
+  ]
+}
