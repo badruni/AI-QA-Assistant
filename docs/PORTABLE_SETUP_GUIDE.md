@@ -43,22 +43,62 @@ verification fails. Evidence failure still causes the workflow's terminal
 processing status to fail.
 
 
-### Optional external data directory
+### Data root (`AI_QA_DATA_DIR`) — wajib tersedia
 
-By default, project data is stored in the application's `projects/` directory and system logs are stored in `logs/`.
+`AI_QA_DATA_DIR` adalah environment variable yang **wajib** disetel sebelum aplikasi dijalankan. `core/data_paths.py` tidak menyediakan fallback ke folder repository aplikasi. Jika variabel environment tidak tersedia, impor modul yang bergantung pada DataRoot dapat gagal dengan `RuntimeError: AI_QA_DATA_DIR belum dikonfigurasi`.
 
-To keep these data folders separate from the application source, set `AI_QA_DATA_DIR` before starting the application. The value must be an absolute path.
+Ketentuan:
 
-PowerShell example:
+- `AI_QA_DATA_DIR` wajib tersedia ketika aplikasi dijalankan.
+- `core/data_paths.py` tidak menyediakan fallback ke folder repository aplikasi.
+- Path harus berupa absolute path.
+- DataRoot harus berada di luar direktori repository aplikasi (source code).
+- Import modul yang bergantung pada DataRoot dapat gagal jika variabel tidak tersedia.
+
+#### Penggunaan normal (melalui launcher)
+
+Pengguna normal cukup menjalankan launcher dari folder utama aplikasi:
+
+```powershell
+.\run_ai_qa_assistant.ps1
+```
+
+Launcher:
+
+- Menentukan DataRoot berdasarkan `%USERPROFILE%\AI_QA_Assistant_Data`.
+- Mengatur `AI_QA_DATA_DIR` untuk proses aplikasi.
+- Mengatur dan memulihkan environment variable sesuai implementasi aktual (variabel dikembalikan ke kondisi sebelumnya setelah aplikasi berakhir).
+- Memilih virtual environment secara otomatis berdasarkan prioritas launcher: `.venv-scanner`, kemudian `.venv`, kemudian Python sistem.
+
+Jangan menyatakan detail yang tidak didukung source code.
+
+#### Menjalankan `agent.py` secara langsung
+
+`python agent.py` tanpa `AI_QA_DATA_DIR` tidak didukung dan dapat gagal saat impor. Jika pengguna ingin menjalankannya langsung, environment variable harus disediakan terlebih dahulu, misalnya:
 
 ```powershell
 $env:AI_QA_DATA_DIR = 'D:\AI_QA_Assistant_Data'
 python agent.py
 ```
 
-With this setting, project data is stored in `D:\AI_QA_Assistant_Data\projects\` and system logs in `D:\AI_QA_Assistant_Data\logs\`. The project template remains inside the application's `config/` directory.
+#### Instalasi laptop baru
 
-The `$env:` setting applies to the current PowerShell session. If it is not set, the application uses the legacy data locations inside the application directory. Do not change the data location while the application is running.
+Pastikan urutan setup konsisten dengan:
+
+1. Buat Python environment lokal baru pada setiap perangkat (jangan salin `.venv` atau `.venv-scanner` antarperangkat).
+2. Instal dependensi dari `requirements.txt`.
+3. Instal Chromium sesuai kebutuhan (`python -m playwright install chromium`).
+4. Gunakan launcher (`.\run_ai_qa_assistant.ps1`) untuk menjalankan aplikasi.
+5. Pastikan pemisahan antara repository aplikasi dan DataRoot (data pengguna tersimpan di luar repository).
+
+#### Portabilitas dan keamanan data
+
+- DataRoot harus berada di luar direktori repository aplikasi.
+- Data klien tidak boleh masuk ke repository.
+- Update source code tidak boleh menghapus project, evidence, report, log, dan backup.
+- Setiap laptop membuat virtual environment sendiri; jangan memindahkan virtual environment antarperangkat.
+
+Jangan menambahkan `.env.example`, `.env`, atau `.env.local`. Keputusan P1-4 adalah mempertahankan environment variable melalui launcher yang sudah ada. Jangan menambahkan parameter `-DataRoot` pada launcher.
 
 This foundation centralizes the `projects/` and `logs/` paths. Client-specific namespace isolation (`client_id`) and migration of existing client data are later tasks and are not yet implemented.
 
