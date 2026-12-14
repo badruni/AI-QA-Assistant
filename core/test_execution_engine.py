@@ -7,6 +7,7 @@ No AI, no browser state-changing actions.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -24,6 +25,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 
+from core import project_manager
 from core.test_case_model import (
     TestCase, TestStep, AutomationStatus, TestStepAction,
 )
@@ -35,6 +37,7 @@ from core.screenshot_evidence import screenshot_metadata
 from core.path_safety import resolve_project_path
 from core.data_paths import APP_ROOT
 from core.security import sanitize_text, sanitize_url
+from core.authorization_manager import validate_authorization
 from core.progress_tracking import emit_progress
 
 
@@ -81,6 +84,46 @@ def _is_windows():
     return sys.platform == "win32"
 
 
+def _project_identity_reason(project_id, project_dir):
+    """Verify that this execution targets the project it claims to target.
+
+    Returns None when the identity is verifiable and consistent, otherwise a
+    stable reason code. The check is fail-closed: an identity that cannot be
+    read or resolved is treated as a mismatch, so execution never continues
+    on an unverified project identity.
+    """
+    if not isinstance(project_id, str) or not project_id.strip():
+        return "project_identity_missing"
+    try:
+        project_manager.validate_project_id(project_id)
+    except ValueError:
+        return "project_identity_invalid"
+
+    # The caller resolves the active project to a directory; that directory's
+    # configuration is what identifies the project on disk.
+    try:
+        config_path = Path(project_dir) / "project_config.json"
+        with config_path.open("r", encoding="utf-8") as file:
+            config = json.load(file)
+    except (OSError, TypeError, ValueError):
+        return "project_identity_unavailable"
+    if not isinstance(config, dict) or config.get("project_id") != project_id:
+        return "project_identity_mismatch"
+
+    # Evidence and reports are written under project_dir, so it must be the
+    # canonical directory of this project in the active DataRoot.
+    try:
+        canonical = project_manager.get_project_directory(
+            project_id, require_exists=False
+        )
+        supplied = Path(project_dir).resolve()
+    except (OSError, TypeError, ValueError):
+        return "project_identity_unavailable"
+    if os.path.normcase(str(supplied)) != os.path.normcase(str(canonical)):
+        return "project_directory_mismatch"
+    return None
+
+
 def execute_test_case(
     test_case,
     base_url,
@@ -98,12 +141,18 @@ def execute_test_case(
     """
     if not isinstance(test_case, TestCase):
         raise TypeError("test_case harus bertipe TestCase.")
+    raw_project_id = getattr(test_case, "project_id", None)
+    reported_project_id = (
+        raw_project_id
+        if isinstance(raw_project_id, str) and raw_project_id
+        else "UNKNOWN"
+    )
     if test_case.automation_status != AutomationStatus.EXECUTABLE:
         now = datetime.now(timezone.utc).isoformat()
         return TestExecutionResult(
-            execution_id=_new_execution_id(test_case.project_id),
+            execution_id=_new_execution_id(reported_project_id),
             test_case_id=test_case.test_case_id,
-            project_id=test_case.project_id,
+            project_id=reported_project_id,
             status="skipped",
             started_at=now,
             finished_at=now,
@@ -119,12 +168,68 @@ def execute_test_case(
     if isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1:
         raise ValueError("max_steps harus bilangan bulat positif.")
 
-    project_id = test_case.project_id
+    project_id = raw_project_id
+
+    # Project identity gate (P5-2.4): the project identity must be verifiable
+    # and must match the project directory used for evidence and reports.
+    # FAIL CLOSED: a missing, invalid, unreadable, or mismatched identity
+    # blocks execution before the authorization check and before any browser
+    # work. A missing project_id blocks instead of raising AttributeError.
+    identity_reason = _project_identity_reason(project_id, project_dir)
+    if identity_reason is not None:
+        now = datetime.now(timezone.utc).isoformat()
+        return TestExecutionResult(
+            execution_id=_new_execution_id(reported_project_id),
+            test_case_id=test_case.test_case_id,
+            project_id=reported_project_id,
+            status="blocked",
+            started_at=now,
+            finished_at=now,
+            actual_result="Security gate: identitas proyek tidak dapat diverifikasi.",
+            error_summary=f"Project identity check failed: {identity_reason}",
+            evidence_ids=(),
+            executed_steps=(),
+            skipped_steps=tuple(s.step_number for s in test_case.steps),
+        )
+
     controller = controller or RequestSafetyController(
         max_requests_per_minute=10,
         stop_after_consecutive_403=3,
     )
     guard = PlaywrightRequestGuard(controller, base_url)
+
+    # Authorization security gate (P5-2): validate authorization before browser launch.
+    # FAIL CLOSED: if authorization is missing, invalid, expired, revoked, or inconsistent,
+    # execution must be rejected and browser must not be launched.
+    # An authorization check that cannot be completed (broken file, missing
+    # project folder, unexpected error) also blocks: only the exception type
+    # is recorded so the reason stays visible without leaking paths or data.
+    try:
+        auth_allowed, auth_reason = validate_authorization(
+            project_id=project_id,
+            target_url=base_url,
+            required_scope=["frontend", "read_only"],
+        )
+    except Exception as exc:
+        auth_allowed, auth_reason = (
+            False,
+            f"authorization_check_failed:{type(exc).__name__}",
+        )
+    if not auth_allowed:
+        now = datetime.now(timezone.utc).isoformat()
+        return TestExecutionResult(
+            execution_id=_new_execution_id(project_id),
+            test_case_id=test_case.test_case_id,
+            project_id=project_id,
+            status="blocked",
+            started_at=now,
+            finished_at=now,
+            actual_result="Security gate: authorization invalid or missing.",
+            error_summary=f"Authorization validation failed: {auth_reason}",
+            evidence_ids=(),
+            executed_steps=(),
+            skipped_steps=tuple(s.step_number for s in test_case.steps),
+        )
 
     if not guard.is_allowed_url(base_url):
         now = datetime.now(timezone.utc).isoformat()

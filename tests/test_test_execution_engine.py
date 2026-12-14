@@ -2,6 +2,7 @@ import json
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -161,10 +162,26 @@ class TestExecutionEngine(unittest.TestCase):
         with self.lock:
             self.hits.clear()
         self.temp = tempfile.TemporaryDirectory()
-        self.project_dir = Path(self.temp.name)
+        # P5-2: the engine reads authorization from the active DataRoot, so the
+        # fixture must expose an isolated projects root that contains both the
+        # project and its project-scoped authorization.
+        self.projects_root = Path(self.temp.name) / "projects"
+        self.project_dir = self.projects_root / "EXE"
         (self.project_dir / "evidence" / "screenshots").mkdir(parents=True, exist_ok=True)
         (self.project_dir / "project_config.json").write_text(
             '{"project_id": "EXE"}', encoding="utf-8"
+        )
+        import core.project_manager as pm
+        from core import authorization_manager
+        self._pm_patch = patch.object(pm, "PROJECTS_DIR", self.projects_root)
+        self._pm_patch.start()
+        self.addCleanup(self._pm_patch.stop)
+        authorization_manager.create_authorization(
+            project_id="EXE",
+            target_url=self.origin + "/",
+            authorized_by="QA Manager",
+            scope=["frontend", "read_only"],
+            expires_at=(datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
         )
 
     def tearDown(self):
@@ -316,7 +333,7 @@ class TestExecutionEngine(unittest.TestCase):
         import core.project_manager as pm
         import core.evidence_manager as em
 
-        projects_root = self.project_dir / "projects"
+        projects_root = self.projects_root
         project = projects_root / "EXE"
         (project / "evidence" / "screenshots").mkdir(parents=True, exist_ok=True)
         (project / "project_config.json").write_text(

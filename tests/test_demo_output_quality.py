@@ -105,6 +105,18 @@ class TestEvidenceTraceability(unittest.TestCase):
         self.em = patch.object(evidence_manager, "PROJECTS_DIR", self.root)
         self.em.start(); self.addCleanup(self.em.stop)
 
+    def _authorize(self, target_url):
+        """P5-2: execution requires a project-scoped authorization for target."""
+        from datetime import datetime, timedelta, timezone
+        from core import authorization_manager
+        authorization_manager.create_authorization(
+            project_id=self.pid,
+            target_url=target_url,
+            authorized_by="QA Manager",
+            scope=["frontend", "read_only"],
+            expires_at=(datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
+        )
+
     def test_evidence_registration_and_hash(self):
         ss = self.pdir / "evidence" / "screenshots" / "x.png"
         ss.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 10)
@@ -146,6 +158,7 @@ class TestEvidenceTraceability(unittest.TestCase):
         th = threading.Thread(target=srv.serve_forever, daemon=True); th.start()
         try:
             base = f"http://127.0.0.1:{srv.server_address[1]}/"
+            self._authorize(base)
             tc = create_test_case(project_id=self.pid, title="P", automation_status="executable",
                                   projects_dir=self.root)
             # add a screenshot step

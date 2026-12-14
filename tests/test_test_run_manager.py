@@ -83,6 +83,19 @@ class TestTestRunManager(unittest.TestCase):
         got = get_test_case(self.pid, tc.test_case_id, projects_dir=self.root)
         return got if got is not None else tc
 
+    def _authorize(self, target_url):
+        """P5-2: executing a test case requires a project-scoped authorization
+        for the exact target URL (engine gate, no bypass)."""
+        from datetime import datetime, timedelta, timezone
+        from core import authorization_manager
+        authorization_manager.create_authorization(
+            project_id=self.pid,
+            target_url=target_url,
+            authorized_by="QA Manager",
+            scope=["frontend", "read_only"],
+            expires_at=(datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
+        )
+
     def test_create_and_get(self):
         tc = self._mk_case()
         run = create_test_run(self.pid, [tc.test_case_id], projects_dir=self.root)
@@ -129,6 +142,7 @@ class TestTestRunManager(unittest.TestCase):
                 steps=[{"step_number": 1, "action": "navigate", "target": "/"}],
             )
             run = create_test_run(self.pid, [tc2.test_case_id], projects_dir=self.root)
+            self._authorize(base)
             run = execute_test_run(
                 self.pid, run.run_id, base, self.project_dir,
                 projects_dir=self.root, timeout_ms=5000, require_authorization=False,
@@ -181,6 +195,7 @@ class TestTestRunManager(unittest.TestCase):
             tb = update_test_case(self.pid, t2.test_case_id, projects_dir=self.root,
                                   steps=[{"step_number": 1, "action": "navigate", "target": "/missing"}])
             run = create_test_run(self.pid, [ta.test_case_id, tb.test_case_id], projects_dir=self.root)
+            self._authorize(base)
             run = execute_test_run(self.pid, run.run_id, base, self.project_dir, projects_dir=self.root, timeout_ms=5000, require_authorization=False)
             s = get_test_run_summary(run)
             self.assertEqual(s["total"], 2)
@@ -226,6 +241,7 @@ class TestTestRunManager(unittest.TestCase):
             tc2 = update_test_case(self.pid, tc.test_case_id, projects_dir=self.root,
                                   steps=[{"step_number": 1, "action": "navigate", "target": "/"}])
             run = create_test_run(self.pid, [tc2.test_case_id], projects_dir=self.root)
+            self._authorize(base)
             run = execute_test_run(
                 self.pid, run.run_id, base, self.project_dir,
                 projects_dir=self.root, timeout_ms=5000, require_authorization=False, save_report=True,
@@ -248,6 +264,7 @@ class TestTestRunManager(unittest.TestCase):
         tc2 = update_test_case(self.pid, tc.test_case_id, projects_dir=self.root,
                               steps=[{"step_number": 1, "action": "click", "target": "button"}])
         run = create_test_run(self.pid, [tc2.test_case_id], projects_dir=self.root)
+        self._authorize("http://127.0.0.1:9999/")
         run = execute_test_run(self.pid, run.run_id, "http://127.0.0.1:9999/", self.project_dir, projects_dir=self.root, timeout_ms=1000, require_authorization=False)
         s = get_test_run_summary(run)
         self.assertEqual(s["skipped"], 1)
@@ -305,6 +322,7 @@ class TestTestRunManager(unittest.TestCase):
                 make_executable=True,
             )
             run = create_test_run(self.pid, [tc2.test_case_id], projects_dir=self.root)
+            self._authorize(base)
             run = execute_test_run(
                 self.pid, run.run_id, base, self.project_dir,
                 projects_dir=self.root, timeout_ms=5000, require_authorization=False,
