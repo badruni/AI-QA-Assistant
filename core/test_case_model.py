@@ -21,9 +21,9 @@ from typing import Any, Iterable, Optional
 from urllib.parse import urlsplit
 
 from core.path_safety import resolve_project_directory
-from core.project_manager import validate_project_id
+from core.project_manager import validate_project_id, get_client
 from core.security import sanitize_text, sanitize_url
-from core.data_paths import PROJECTS_DIR
+from core.data_paths import PROJECTS_DIR, get_projects_dir
 
 
 def _is_windows():
@@ -516,8 +516,14 @@ def create_test_case(
     generated_by: Any = GeneratedBy.MANUAL,
     confidence: Any = Confidence.MEDIUM,
     projects_dir: Optional[Path] = None,
+    client_id: Optional[str] = None,
 ) -> TestCase:
     validate_project_id(project_id)
+    if client_id is not None:
+        # Fail-closed: klien harus aktif dan project milik klien.
+        get_client(client_id)
+        if projects_dir is None:
+            projects_dir = get_projects_dir(client_id)
     base_dir = Path(projects_dir) if projects_dir is not None else PROJECTS_DIR
     project_dir = resolve_project_directory(base_dir, project_id, require_exists=True)
 
@@ -548,21 +554,33 @@ def create_test_case(
     return case
 
 
-def get_test_case(project_id, test_case_id, projects_dir=None):
+def get_test_case(project_id, test_case_id, projects_dir=None, client_id=None):
+    if client_id is not None:
+        get_client(client_id)
+        if projects_dir is None:
+            projects_dir = get_projects_dir(client_id)
     base_dir = Path(projects_dir) if projects_dir is not None else PROJECTS_DIR
     project_dir = resolve_project_directory(base_dir, project_id, require_exists=True)
     store = TestCaseStore(project_dir, project_id)
     return store.get_test_case(test_case_id)
 
 
-def list_test_cases(project_id, projects_dir=None):
+def list_test_cases(project_id, projects_dir=None, client_id=None):
+    if client_id is not None:
+        get_client(client_id)
+        if projects_dir is None:
+            projects_dir = get_projects_dir(client_id)
     base_dir = Path(projects_dir) if projects_dir is not None else PROJECTS_DIR
     project_dir = resolve_project_directory(base_dir, project_id, require_exists=True)
     store = TestCaseStore(project_dir, project_id)
     return tuple(store.list_test_cases())
 
 
-def update_test_case(project_id, test_case_id, projects_dir=None, **updates):
+def update_test_case(project_id, test_case_id, projects_dir=None, client_id=None, **updates):
+    if client_id is not None:
+        get_client(client_id)
+        if projects_dir is None:
+            projects_dir = get_projects_dir(client_id)
     base_dir = Path(projects_dir) if projects_dir is not None else PROJECTS_DIR
     project_dir = resolve_project_directory(base_dir, project_id, require_exists=True)
     store = TestCaseStore(project_dir, project_id)
@@ -603,7 +621,11 @@ def update_test_case(project_id, test_case_id, projects_dir=None, **updates):
     return updated
 
 
-def delete_test_case(project_id, test_case_id, projects_dir=None):
+def delete_test_case(project_id, test_case_id, projects_dir=None, client_id=None):
+    if client_id is not None:
+        get_client(client_id)
+        if projects_dir is None:
+            projects_dir = get_projects_dir(client_id)
     base_dir = Path(projects_dir) if projects_dir is not None else PROJECTS_DIR
     project_dir = resolve_project_directory(base_dir, project_id, require_exists=True)
     store = TestCaseStore(project_dir, project_id)
@@ -617,6 +639,7 @@ def set_test_case_review(
     reviewer="",
     note="",
     projects_dir=None,
+    client_id=None,
 ):
     """Record a human review decision for one test case.
 
@@ -624,6 +647,10 @@ def set_test_case_review(
     a scenario never changes its automation capability, and executing a
     scenario never changes its review state.
     """
+    if client_id is not None:
+        get_client(client_id)
+        if projects_dir is None:
+            projects_dir = get_projects_dir(client_id)
     base_dir = Path(projects_dir) if projects_dir is not None else PROJECTS_DIR
     project_dir = resolve_project_directory(base_dir, project_id, require_exists=True)
     store = TestCaseStore(project_dir, project_id)
@@ -689,6 +716,7 @@ def approve_test_case(
     note="",
     make_executable=False,
     projects_dir=None,
+    client_id=None,
 ):
     """Approve one test case, optionally granting executable status.
 
@@ -696,6 +724,10 @@ def approve_test_case(
     recorded. Promotion is only allowed for non-empty test cases whose steps
     are all read-only; otherwise ValueError is raised before any write.
     """
+    if client_id is not None:
+        get_client(client_id)
+        if projects_dir is None:
+            projects_dir = get_projects_dir(client_id)
     if not isinstance(make_executable, bool):
         raise ValueError("make_executable harus berupa boolean.")
 

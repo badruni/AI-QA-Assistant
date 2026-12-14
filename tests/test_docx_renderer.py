@@ -24,7 +24,7 @@ class DocxRendererTests(unittest.TestCase):
             [make_section("Overview", [{"type": "paragraph", "text": "Synthetic export fixture."}])],
         )
         self.patches = [
-            patch.object(docx_renderer, "PROJECTS_DIR", self.root),
+            patch.object(docx_renderer, "get_projects_dir", lambda client_id=None: self.root),
             patch.object(docx_renderer, "get_document", return_value={
                 "manifest": {"current_version": 1},
                 "version": {"status": "APPROVED", "content": self.content},

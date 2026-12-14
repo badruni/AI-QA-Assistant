@@ -90,7 +90,7 @@ def _to_json_safe(value, project_dir, key=None):
     return sanitize_text(value)
 
 
-def save_inspection_report(project_id, inspection_type, result):
+def save_inspection_report(project_id, inspection_type, result, client_id=None):
     # Simpan hasil inspeksi ke JSON unik secara atomik.
     validate_project_id(project_id)
     if inspection_type not in (
@@ -98,8 +98,8 @@ def save_inspection_report(project_id, inspection_type, result):
         "frontend_qa", "unified_qa", "test_run",
     ):
         raise ValueError("Jenis inspeksi laporan tidak dikenal.")
-    get_project(project_id)
-    project_dir = get_project_directory(project_id)
+    get_project(project_id, client_id=client_id)
+    project_dir = get_project_directory(project_id, client_id=client_id)
     reports_dir = resolve_project_path(project_dir, "reports")
     reports_dir.mkdir(parents=True, exist_ok=True)
     reports_dir = resolve_project_path(project_dir, "reports")

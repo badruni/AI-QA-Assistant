@@ -24,7 +24,8 @@ from urllib.parse import urlsplit
 from core.path_safety import resolve_project_directory
 from core.project_manager import PROJECT_ID_PATTERN, validate_project_id
 from core.security import sanitize_text, sanitize_url
-from core.data_paths import PROJECTS_DIR
+from core.data_paths import PROJECTS_DIR, get_projects_dir
+from core.client_registry import get_client
 
 
 FINDING_ID_PATTERN = re.compile(r"^FND-[A-Za-z0-9_-]+-\d{8}-\d{4,}$")
@@ -510,9 +511,14 @@ def create_finding(
     reproducibility: Any = FindingReproducibility.UNKNOWN,
     issue_key: Optional[str] = None,
     projects_dir: Optional[Path] = None,
+    client_id: Optional[str] = None,
 ) -> Finding:
     """Create (or deduplicate) a finding in the given project."""
     validate_project_id(project_id)
+    if client_id is not None:
+        get_client(client_id)
+        if projects_dir is None:
+            projects_dir = get_projects_dir(client_id)
     base_dir = Path(projects_dir) if projects_dir is not None else PROJECTS_DIR
     project_dir = resolve_project_directory(base_dir, project_id, require_exists=True)
 

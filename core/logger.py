@@ -1,10 +1,12 @@
 from core.security import sanitize_text as sanitize_sensitive_text
 from core.path_safety import resolve_project_directory, resolve_project_path
 from core.data_paths import get_projects_dir, PROJECTS_DIR, SYSTEM_LOG_DIR
+from core.project_manager import get_project
 from datetime import datetime
 from pathlib import Path
 import re
 import threading
+import traceback
 
 MAX_LOG_SIZE = 5 * 1024 * 1024  # 5 MB
 _WRITE_LOCK = threading.Lock()
@@ -59,18 +61,19 @@ def _validate_client_id(client_id):
 
 
 def _get_client_log_dir(client_id=None):
-    """Kembalikan direktori log berdasarkan client_id.
+    """Kembalikan direktori proyek (induk log) berdasarkan client_id.
 
-    - client_id=None  (default): legacy mode, PROJECTS_DIR/project_id/logs
-    - client_id eksplisit: get_projects_dir(client_id)/project_id/logs
+    - client_id=None  (default): legacy mode, PROJECTS_DIR.
+    - client_id eksplisit: klien harus terdaftar dan active (fail-closed).
+      Klien tidak valid, tidak terdaftar, atau suspended menolak dengan
+      ValueError; tidak ada fallback diam ke legacy.
     """
     if client_id is None:
-        return PROJECTS_DIR
-    # Pastikan client_id valid
-    try:
-        _validate_client_id(client_id)
-    except ValueError:
-        return PROJECTS_DIR  # fallback ke legacy
+        return PROJECTS_DIR  # legacy mode eksplisit
+    from core.client_registry import get_client
+    client = get_client(client_id)  # fail-closed jika tidak terdaftar/rusak
+    if client.get("status") != "active":
+        raise ValueError(f"Klien tidak aktif atau tidak ditemukan: {client_id}")
     return get_projects_dir(client_id)
 
 
@@ -96,22 +99,6 @@ def _get_log_path(folder, prefix, incoming_size=0):
         current_size = path.stat().st_size
 
         if current_size + incoming_size <= MAX_LOG_SIZE:
-            return path
-
-        part += 1
-
-    while True:
-        if part == 1:
-            filename = f"{base_name}.txt"
-        else:
-            filename = f"{base_name}_part{part}.txt"
-
-        path = folder / filename
-
-        if not path.exists():
-            return path
-
-        if path.stat().st_size < MAX_LOG_SIZE:
             return path
 
         part += 1
@@ -224,7 +211,13 @@ def write_project_log(
         )
         return
 
-    projects_dir = get_projects_dir(client_id)
+    projects_dir = _get_client_log_dir(client_id)
+
+    # Fail-closed: verifikasi kepemilikan project oleh client.
+    # Klien lain tidak dapat menulis log ke project milik client pertama.
+    if client_id is not None:
+        get_project(project_id, client_id=client_id)
+
     project_folder = resolve_project_directory(
         projects_dir, project_id, require_exists=False
     )
@@ -297,6 +290,7 @@ def log_exception(activity, exception, explanation, actions=None):
     log_error(
         activity=activity,
         explanation=explanation,
+        exception=technical_details,
         causes=[
             "Terjadi kesalahan saat aplikasi menjalankan proses.",
             "Lihat DETAIL TEKNIS untuk informasi error."
@@ -346,6 +340,7 @@ def project_log_exception(
         project_id=project_id,
         activity=activity,
         explanation=explanation,
+        exception=technical_details,
         causes=[
             "Terjadi kesalahan saat pemeriksaan website.",
             "Lihat DETAIL TEKNIS untuk informasi error."

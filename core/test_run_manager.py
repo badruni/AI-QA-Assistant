@@ -19,11 +19,11 @@ from pathlib import Path
 from typing import Any, Optional
 
 from core.path_safety import resolve_project_directory
-from core.project_manager import validate_project_id
+from core.project_manager import validate_project_id, get_client
 from core.test_case_model import TestCase, ReviewStatus, get_test_case, list_test_cases
 from core.test_execution_engine import execute_test_case, TestExecutionResult
 from core.security import sanitize_text
-from core.data_paths import PROJECTS_DIR
+from core.data_paths import PROJECTS_DIR, get_projects_dir
 
 
 def _is_windows():
@@ -212,8 +212,12 @@ def _new_run_id(project_dir: Path, project_id: str) -> str:
     return f"RUN-{project_id}-{date_part}-{nxt:04d}"
 
 
-def create_test_run(project_id, test_case_ids, projects_dir=None):
+def create_test_run(project_id, test_case_ids, projects_dir=None, client_id=None):
     validate_project_id(project_id)
+    if client_id is not None:
+        get_client(client_id)
+        if projects_dir is None:
+            projects_dir = get_projects_dir(client_id)
     base_dir = Path(projects_dir) if projects_dir is not None else PROJECTS_DIR
     project_dir = resolve_project_directory(base_dir, project_id, require_exists=True)
     run_id = _new_run_id(project_dir, project_id)
@@ -239,7 +243,11 @@ def _save_run(project_dir: Path, run: TestRun):
         _atomic_write(run_path, run.to_dict())
 
 
-def get_test_run(project_id, run_id, projects_dir=None):
+def get_test_run(project_id, run_id, projects_dir=None, client_id=None):
+    if client_id is not None:
+        get_client(client_id)
+        if projects_dir is None:
+            projects_dir = get_projects_dir(client_id)
     base_dir = Path(projects_dir) if projects_dir is not None else PROJECTS_DIR
     project_dir = resolve_project_directory(base_dir, project_id, require_exists=True)
     run_path = _run_path(project_dir, run_id)
@@ -253,7 +261,11 @@ def get_test_run(project_id, run_id, projects_dir=None):
     return TestRun.from_dict(data)
 
 
-def list_test_runs(project_id, projects_dir=None):
+def list_test_runs(project_id, projects_dir=None, client_id=None):
+    if client_id is not None:
+        get_client(client_id)
+        if projects_dir is None:
+            projects_dir = get_projects_dir(client_id)
     base_dir = Path(projects_dir) if projects_dir is not None else PROJECTS_DIR
     project_dir = resolve_project_directory(base_dir, project_id, require_exists=True)
     runs_dir = _runs_dir(project_dir)
@@ -305,7 +317,12 @@ def execute_test_run(
     require_approval=True,
     profile_dir=None,
     headless=True,
+    client_id=None,
 ):
+    if client_id is not None:
+        get_client(client_id)
+        if projects_dir is None:
+            projects_dir = get_projects_dir(client_id)
     base_dir = Path(projects_dir) if projects_dir is not None else (Path(project_dir).parent if project_dir else PROJECTS_DIR)
     project_dir = Path(project_dir)
     run = get_test_run(project_id, run_id, projects_dir=base_dir)
@@ -320,7 +337,8 @@ def execute_test_run(
         from core.authorization_manager import validate_authorization
         try:
             allowed, reason = validate_authorization(
-                project_id, base_url, required_scope=["frontend", "read_only"]
+                project_id, base_url, required_scope=["frontend", "read_only"],
+                client_id=client_id,
             )
         except Exception:
             allowed, reason = False, "authorization_check_failed"
@@ -438,7 +456,8 @@ def execute_test_run(
         try:
             from core.report_manager import save_inspection_report
             report_path = save_inspection_report(
-                project_id, "test_run", updated.to_dict()
+                project_id, "test_run", updated.to_dict(),
+                client_id=client_id,
             )
             updated = TestRun(
                 run_id=updated.run_id,

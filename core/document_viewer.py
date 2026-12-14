@@ -8,9 +8,10 @@ import tkinter.font as tkfont
 from pathlib import Path
 
 from core.evidence_manager import list_evidence, verify_evidence
-from core.project_manager import PROJECTS_DIR
 from core.document_manager import get_document
 from core.document_content_model import validate_document_content
+from core.data_paths import get_projects_dir
+from core.path_safety import resolve_project_directory, resolve_project_path
 
 
 PAGE_W = 794
@@ -164,16 +165,23 @@ def image_layout(metadata, width, height, max_width=CONTENT_W,
 class DocumentViewer:
     """A semantic-block A4 renderer. Zoom scales a fixed logical page layout."""
 
-    def __init__(self, project_id, document_id):
+    def __init__(self, project_id, document_id, client_id=None):
         self.project_id = project_id
         self.document_id = document_id
-        record = get_document(project_id, document_id)
+        self.client_id = client_id
+        # Fail-closed: klien harus aktif dan project milik klien.
+        if client_id is not None:
+            from core.client_registry import get_client
+            client = get_client(client_id)
+            if client.get("status") != "active":
+                raise ValueError(f"Klien tidak aktif: {client_id}")
+        record = get_document(project_id, document_id, client_id=client_id)
         self.manifest, self.version = record["manifest"], record["version"]
         self.content = validate_document_content(self.version["content"])
         self.zoom_percent = 100
         self.page_index = 0
         self._image_refs = []
-        self.evidence_records = list_evidence(project_id)
+        self.evidence_records = list_evidence(project_id, client_id=client_id)
 
         self.root = tk.Tk()
         self.root.title(f"Print Preview - {self.content['title']}")
@@ -245,11 +253,18 @@ class DocumentViewer:
         return MARGIN_TOP
 
     def _evidence_image_path(self, record):
-        """Resolve a registered evidence image inside the project evidence dir."""
+        """Resolve a registered evidence image inside the project evidence dir.
+
+        Menggunakan resolve_project_directory/resolve_project_path agar traversal,
+        absolute path, drive/UNC path, dan symlink escape ditolak sesuai kemampuan
+        resolver yang ada. client_id menentukan namespace project yang diharapkan.
+        """
         try:
-            evidence_root = (PROJECTS_DIR / self.project_id / "evidence").resolve()
-            image_path = (evidence_root / record["file_path"]).resolve()
-            image_path.relative_to(evidence_root)
+            validated_client_id = self.client_id
+            projects_dir = get_projects_dir(validated_client_id)
+            project_root = resolve_project_directory(projects_dir, self.project_id)
+            evidence_root = resolve_project_path(project_root, "evidence")
+            image_path = resolve_project_path(evidence_root, record["file_path"])
         except (KeyError, OSError, ValueError):
             return None
         if image_path.is_symlink() or image_path.suffix.lower() != ".png":
@@ -493,7 +508,8 @@ class DocumentViewer:
                 evidence_id = op["evidence_id"]
                 record = next((item for item in self.evidence_records
                                if item.get("evidence_id") == evidence_id), None)
-                if record and verify_evidence(self.project_id, evidence_id):
+                if record and verify_evidence(self.project_id, evidence_id,
+                                              client_id=self.client_id):
                     try:
                         image_path = self._evidence_image_path(record)
                         if image_path is None:
@@ -551,8 +567,8 @@ class DocumentViewer:
         self.root.mainloop()
 
 
-def open_document_viewer(project_id, document_id):
+def open_document_viewer(project_id, document_id, client_id=None):
     try:
-        DocumentViewer(project_id, document_id).show()
+        DocumentViewer(project_id, document_id, client_id=client_id).show()
     except tk.TclError as exc:
         raise RuntimeError("A4 Print Preview membutuhkan sesi desktop Windows aktif.") from exc

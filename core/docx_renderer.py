@@ -1,23 +1,24 @@
 """Render approved QA content-model versions to styled, versioned DOCX files."""
 from pathlib import Path
 
+from core.data_paths import get_projects_dir
 from core.document_manager import get_document
 from core.document_content_model import validate_document_content
 from core.evidence_manager import list_evidence, verify_evidence
-from core.project_manager import PROJECTS_DIR, get_project
+from core.path_safety import resolve_project_directory, resolve_project_path
+from core.project_manager import get_project, validate_project_id
 
 
-def _verified_image(project_id, evidence_id, records):
+def _verified_image(project_id, evidence_id, records, client_id=None):
     record = next((item for item in records if item.get("evidence_id") == evidence_id), None)
-    if record is None or not verify_evidence(project_id, evidence_id):
+    if record is None or not verify_evidence(project_id, evidence_id, client_id=client_id):
         raise ValueError(f"Evidence {evidence_id} tidak tersedia atau hash tidak valid.")
-    project_root = (PROJECTS_DIR / project_id).resolve()
-    evidence_root = (project_root / "evidence").resolve()
-    path = (evidence_root / record["file_path"]).resolve()
-    try:
-        path.relative_to(evidence_root)
-    except ValueError:
-        raise ValueError("Path evidence berada di luar folder evidence proyek.") from None
+    # Gunakan path_safety (bukan konstruksi path langsung) untuk mencegah
+    # traversal / symlink escape dan untuk menghormati namespace klien.
+    projects_dir = get_projects_dir(client_id)
+    project_root = resolve_project_directory(projects_dir, project_id)
+    evidence_root = resolve_project_path(project_root, "evidence")
+    path = resolve_project_path(evidence_root, record["file_path"])
     if path.is_symlink() or not path.is_file():
         raise ValueError("File evidence tidak aman atau tidak tersedia.")
     return path
@@ -89,7 +90,7 @@ def _style_table(table, header_fill="1F4E78"):
                     run.font.size = __import__("docx").shared.Pt(9)
 
 
-def render_approved_docx(project_id, document_id):
+def render_approved_docx(project_id, document_id, client_id=None):
     """Only APPROVED versions may be rendered; never overwrites an export."""
     try:
         from docx import Document
@@ -101,13 +102,17 @@ def render_approved_docx(project_id, document_id):
             "requirements.txt` pada environment aplikasi."
         ) from exc
 
-    record = get_document(project_id, document_id)
+    record = get_document(project_id, document_id, client_id=client_id)
     manifest, version = record["manifest"], record["version"]
     if version.get("status") != "APPROVED":
         raise ValueError("DOCX final hanya dapat dibuat dari versi APPROVED.")
     content = validate_document_content(version.get("content"))
-    project = get_project(project_id)
-    docs_dir = (PROJECTS_DIR / project_id / "documentation" / document_id).resolve()
+    project = get_project(project_id, client_id=client_id)
+    projects_dir = get_projects_dir(client_id)
+    project_root = resolve_project_directory(projects_dir, project_id)
+    docs_dir = resolve_project_path(
+        project_root, "documentation", document_id
+    )
     docs_dir.mkdir(parents=True, exist_ok=True)
     version_no = manifest["current_version"]
     output = docs_dir / f"{document_id}_v{version_no:04d}.docx"
@@ -208,7 +213,7 @@ def render_approved_docx(project_id, document_id):
     _style_paragraph(toc, after=8, line=1.0)
     doc.add_page_break()
 
-    evidence_records = list_evidence(project_id)
+    evidence_records = list_evidence(project_id, client_id=client_id)
     for section_data in content["sections"]:
         heading = doc.add_heading(section_data["title"], level=1)
         heading.paragraph_format.keep_with_next = True
@@ -242,7 +247,7 @@ def render_approved_docx(project_id, document_id):
                 spacer = doc.add_paragraph()
                 _style_paragraph(spacer, after=4, line=1.0)
             elif kind == "image":
-                path = _verified_image(project_id, block["evidence_id"], evidence_records)
+                path = _verified_image(project_id, block["evidence_id"], evidence_records, client_id=client_id)
                 paragraph = doc.add_paragraph()
                 paragraph.alignment = 1
                 paragraph.add_run().add_picture(str(path), width=Inches(5.8))

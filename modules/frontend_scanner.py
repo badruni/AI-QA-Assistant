@@ -30,7 +30,7 @@ from core.result_status import ResultStatus
 from core.screenshot_evidence import screenshot_metadata
 from core.security import has_sensitive_url_query, sanitize_text, sanitize_url
 
-from core.data_paths import PROJECTS_DIR
+from core.data_paths import PROJECTS_DIR, get_projects_dir
 from core import findings as findings_module
 from core import finding_classifier
 
@@ -231,11 +231,11 @@ def _extract_page_links(page):
     )
 
 
-def load_scanner_config(project_id):
+def load_scanner_config(project_id, client_id=None):
     """Membaca dan memvalidasi konfigurasi frontend scanner."""
 
     validate_project_id(project_id)
-    project = get_project(project_id)
+    project = get_project(project_id, client_id=client_id)
 
     if not isinstance(project, dict):
         raise ValueError("Format konfigurasi proyek tidak valid.")
@@ -276,7 +276,10 @@ def load_scanner_config(project_id):
     ):
         raise ValueError("Batas penghentian 403 harus berupa bilangan bulat positif.")
 
-    project_dir = resolve_project_directory(PROJECTS_DIR, project_id)
+    project_dir = resolve_project_directory(
+        PROJECTS_DIR if client_id is None else get_projects_dir(client_id),
+        project_id,
+    )
 
     return ScannerConfig(
         project_id=project_id,

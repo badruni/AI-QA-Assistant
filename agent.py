@@ -75,6 +75,7 @@ from core.project_manager import (
     list_projects,
     get_project
 )
+from core.client_registry import create_client, get_client, list_clients, update_client_status
 
 from modules.frontend_scanner import (
     load_scanner_config,
@@ -103,6 +104,9 @@ from core.docx_renderer import render_approved_docx
 ROOT = Path(__file__).resolve().parent
 TEMPLATE = ROOT / "config" / "project_template.json"
 
+# Konteks klien untuk project aktif (multi-client). None = mode legacy.
+active_client_id = None
+
 
 def show_menu(active_project_id=None):
     print("\n================================")
@@ -123,11 +127,16 @@ def show_menu(active_project_id=None):
     print("13. AI-Assisted Scenario Generator (Ollama lokal)")
     print("14. Review Test Cases (QA Approval)")
     print("15. Buka sesi browser manual (authorized session reuse)")
+    print("16. Kelola Klien (multi-client)")
 
     if active_project_id:
         print(f"\nProyek aktif: {active_project_id}")
     else:
         print("\nProyek aktif: Belum dipilih")
+    if active_client_id:
+        print(f"Client aktif: {active_client_id}")
+    else:
+        print("Client aktif: legacy (mode single-tenant)")
 
 
 def check_template():
@@ -230,15 +239,16 @@ def show_structure():
         )
 
 
-def show_project_list():
-    projects = list_projects()
+def show_project_list(client_id=None):
+    projects = list_projects(client_id=client_id)
 
+    ns_label = f"klien '{client_id}'" if client_id else "legacy"
     print("\n================================")
-    print("       DAFTAR PROYEK KLIEN")
+    print(f"       DAFTAR PROYEK ({ns_label})")
     print("================================")
 
     if not projects:
-        print("Belum ada proyek klien yang terdaftar.")
+        print(f"Belum ada proyek untuk {ns_label}.")
         return
 
     for number, project in enumerate(projects, start=1):
@@ -248,26 +258,197 @@ def show_project_list():
         print("   CMS URL    :", sanitize_url(project["cms_url"]) if project["cms_url"] else "(belum diatur)")
 
 
+def select_active_client():
+    """Pilih klien aktif untuk mode multi-client.
+
+    Mengembalikan client_id yang dipilih, atau None untuk mode legacy.
+    Klien yang suspended tidak dapat dipilih.
+    """
+    global active_client_id
+
+    clients = list_clients()
+    if not clients:
+        print("\nBelum ada klien yang terdaftar.")
+        return None
+
+    print("\n================================")
+    print("       DAFTAR KLIEN")
+    print("================================")
+    for index, client in enumerate(clients, start=1):
+        status = client.get("status", "unknown")
+        print(f"{index}. {client['client_name']} (ID: {client['client_id']}, Status: {status})")
+    print("0. Kembali ke mode legacy")
+
+    choice = input("\nPilih klien (atau 0 untuk legacy): ").strip()
+    if choice == "0":
+        active_client_id = None
+        print("\nMode legacy diaktifkan.")
+        return None
+
+    try:
+        index = int(choice) - 1
+        if index < 0 or index >= len(clients):
+            print("\n[ERROR] Pilihan tidak valid.")
+            return None
+        client = clients[index]
+        if client.get("status") != "active":
+            print(f"\n[ERROR] Klien tidak aktif: {client['client_id']}")
+            return None
+        active_client_id = client["client_id"]
+        print(f"\nKlien aktif: {client['client_name']} (ID: {active_client_id})")
+        log_info(
+            "Memilih klien aktif",
+            f"Klien aktif diubah. Client ID: {active_client_id}",
+        )
+        return active_client_id
+    except ValueError:
+        print("\n[ERROR] Masukkan angka yang valid.")
+        return None
+
+
+def manage_clients(active_project_id):
+    """Manajemen klien: daftar, buat, dan ubah status klien."""
+    while True:
+        print("\n================================")
+        print("       KELOLA KLIEN")
+        print("================================")
+        print("1. Daftar klien")
+        print("2. Buat klien baru")
+        print("3. Ubah status klien (aktif/suspend)")
+        print("4. Pilih klien aktif")
+        print("0. Kembali")
+        choice = input("\nPilih menu: ").strip()
+
+        try:
+            if choice == "0":
+                return active_project_id
+            elif choice == "1":
+                clients = list_clients()
+                if not clients:
+                    print("\nBelum ada klien yang terdaftar.")
+                    continue
+                print("\nDAFTAR KLIEN")
+                for index, client in enumerate(clients, start=1):
+                    status = client.get("status", "unknown")
+                    marker = " (AKTIF)" if client.get("client_id") == active_client_id else ""
+                    print(
+                        f"{index}. {client['client_name']} "
+                        f"(ID: {client['client_id']}, Status: {status}){marker}"
+                    )
+            elif choice == "2":
+                client_id = input("Client ID: ").strip()
+                client_name = input("Nama klien: ").strip()
+                try:
+                    client = create_client(client_id, client_name)
+                    print(f"\nKlien berhasil dibuat: {client['client_id']}")
+                    print(f"Status: {client['status']}")
+                    log_info(
+                        "Membuat klien baru",
+                        f"Client ID: {client['client_id']}, Nama: {client['client_name']}",
+                    )
+                except (ValueError, FileExistsError) as error:
+                    print(f"\n[ERROR] {sanitize_text(error)}")
+                    log_warning(
+                        "Membuat klien baru",
+                        "Pembuatan klien tidak dapat dilanjutkan.",
+                    )
+            elif choice == "3":
+                clients = list_clients()
+                if not clients:
+                    print("\nBelum ada klien yang terdaftar.")
+                    continue
+                print("\nDAFTAR KLIEN")
+                for index, client in enumerate(clients, start=1):
+                    print(
+                        f"{index}. {client['client_name']} "
+                        f"(ID: {client['client_id']}, Status: {client.get('status', 'unknown')})"
+                    )
+                sel = input("\nPilih nomor klien: ").strip()
+                try:
+                    idx = int(sel) - 1
+                    if idx < 0 or idx >= len(clients):
+                        print("\n[ERROR] Pilihan tidak valid.")
+                        continue
+                    target = clients[idx]
+                    print(f"\nKlien: {target['client_name']} (ID: {target['client_id']})")
+                    print(f"Status saat ini: {target.get('status', 'unknown')}")
+                    new_status = input("Status baru (active/suspended): ").strip().lower()
+                    if new_status not in ("active", "suspended"):
+                        print("\n[ERROR] Status harus 'active' atau 'suspended'.")
+                        continue
+                    update_client_status(target["client_id"], new_status)
+                    print(f"\nStatus klien diubah menjadi: {new_status}")
+                    log_info(
+                        "Ubah status klien",
+                        f"Client ID: {target['client_id']}, Status baru: {new_status}",
+                    )
+                    if target["client_id"] == active_client_id and new_status != "active":
+                        print(
+                            "\n[PERINGATAN] Klien aktif sekarang suspended. "
+                            "Proyek klien ini tidak dapat diakses hingga diaktifkan kembali."
+                        )
+                        active_client_id = None
+                except (ValueError, IndexError) as error:
+                    print(f"\n[ERROR] {sanitize_text(error)}")
+            elif choice == "4":
+                select_active_client()
+            else:
+                print("Pilihan tidak valid.")
+        except Exception as error:
+            print("\n[ERROR] Terjadi kesalahan dalam manajemen klien.")
+            log_exception(
+                "Mengelola klien",
+                error,
+                "Manajemen klien mengalami kesalahan yang tidak tertangani.",
+            )
+
+
 def create_client_project():
     print("\n================================")
     print("       BUAT PROYEK KLIEN")
     print("================================")
 
+    global active_client_id
+
     project_id = input("Project ID: ").strip()
     project_name = input("Nama proyek/klien: ").strip()
     base_url = input("Frontend URL: ").strip()
     cms_url = input("CMS URL (boleh kosong): ").strip()
+    client_id = input("Client ID (kosongkan untuk mode legacy): ").strip()
 
     try:
+        resolved_client_id = client_id if client_id else None
+        if resolved_client_id is not None:
+            # Klien harus terdaftar dan active (fail-closed; tidak auto-buat).
+            try:
+                client = get_client(resolved_client_id)
+            except FileNotFoundError:
+                buat = input(
+                    f"Klien '{resolved_client_id}' belum terdaftar. Buat baru? (y/N): "
+                ).strip().lower()
+                if buat == "y":
+                    client_name = input("Nama klien: ").strip()
+                    client = create_client(resolved_client_id, client_name)
+                    print(f"Klien baru dibuat: {client['client_id']}")
+                else:
+                    print("\n[ERROR] Pembuatan proyek dibatalkan: klien tidak terdaftar.")
+                    return
+            if client.get("status") != "active":
+                print(f"\n[ERROR] Klien tidak aktif: {resolved_client_id}")
+                return
         project_dir = create_project(
             project_id=project_id,
             project_name=project_name,
             base_url=base_url,
-            cms_url=cms_url
+            cms_url=cms_url,
+            client_id=resolved_client_id,
         )
+        active_client_id = resolved_client_id
 
         print("\nProyek berhasil dibuat.")
         print("Lokasi:", project_dir)
+        if resolved_client_id:
+            print("Client ID:", resolved_client_id)
 
         log_info(
             "Membuat proyek klien",
@@ -293,28 +474,60 @@ def create_client_project():
         )
 
 
-def select_active_project():
-    projects = list_projects()
+def select_active_project(client_id=None):
+    """Pilih proyek aktif.
 
+    Jika client_id diberikan, cari proyek dalam namespace klien tersebut.
+    Jika None, cari di namespace legacy. active_client_id akan disetel
+    sesuai dengan namespace yang dipilih.
+
+    Klien yang suspended tidak dapat digunakan.
+    Tidak ada fallback diam ke legacy.
+    """
+    global active_client_id
+
+    if client_id is not None:
+        # Mode multi-client: verifikasi klien terdaftar dan active.
+        try:
+            client = get_client(client_id)
+        except FileNotFoundError:
+            print(f"\n[ERROR] Klien tidak terdaftar: {client_id}")
+            return None
+        if client.get("status") != "active":
+            print(f"\n[ERROR] Klien tidak aktif: {client_id}")
+            return None
+        active_client_id = client_id
+    elif active_client_id is not None:
+        # Gunakan active_client_id yang sudah disetel sebelumnya.
+        client_id = active_client_id
+
+    projects = list_projects(client_id=client_id)
+
+    ns_label = f"klien '{client_id}'" if client_id else "legacy"
     if not projects:
-        print("\nBelum ada proyek untuk dipilih.")
+        print(f"\nBelum ada proyek untuk {ns_label}.")
         return None
 
-    show_project_list()
+    show_project_list(client_id=client_id)
 
     project_id = input(
         "\nMasukkan Project ID yang ingin diaktifkan: "
     ).strip()
 
     try:
-        project = get_project(project_id)
+        project = get_project(project_id, client_id=client_id)
+        # Simpan client_id dari config jika legacy, atau client_id yang digunakan.
+        resolved_client_id = client_id if client_id is not None else project.get("client_id")
+        active_client_id = resolved_client_id
 
         print("\nProyek berhasil dipilih.")
         print("Proyek aktif:", project["project_name"])
+        if active_client_id:
+            print("Client ID:", active_client_id)
 
         log_info(
             "Memilih proyek aktif",
-            f"Proyek aktif diubah. Project ID: {project_id}"
+            f"Proyek aktif diubah. Project ID: {project_id}, Client ID: {active_client_id or '-'}",
         )
 
         return project_id
@@ -325,7 +538,7 @@ def select_active_project():
 
         log_warning(
             "Memilih proyek aktif",
-            "Project ID tidak ditemukan atau konfigurasi proyek tidak valid."
+            "Project ID tidak ditemukan atau konfigurasi proyek tidak valid.",
         )
 
         return None
@@ -338,7 +551,7 @@ def show_active_project(active_project_id):
         return
 
     try:
-        project = get_project(active_project_id)
+        project = get_project(active_project_id, client_id=active_client_id)
 
         print("\n================================")
         print("       DETAIL PROYEK AKTIF")
@@ -478,7 +691,7 @@ def run_frontend_homepage_scanner(active_project_id):
             return None
 
     try:
-        config = load_scanner_config(active_project_id)
+        config = load_scanner_config(active_project_id, client_id=active_client_id)
         if not _project_authorization_allowed(config):
             return active_project_id
 
@@ -508,7 +721,8 @@ def run_frontend_homepage_scanner(active_project_id):
                 )
                 try:
                     outcome["report_path"] = save_inspection_report(
-                        active_project_id, "frontend_qa", result
+                        active_project_id, "frontend_qa", result,
+                        client_id=active_client_id,
                     )
                 except Exception as report_error:
                     outcome["report_error"] = report_error
@@ -661,7 +875,7 @@ def run_authentication_discovery(active_project_id):
             return None
 
     try:
-        config = load_scanner_config(active_project_id)
+        config = load_scanner_config(active_project_id, client_id=active_client_id)
         if not _project_authorization_allowed(config):
             return active_project_id
         print("\nTahap 1/2: Website Discovery...")
@@ -681,7 +895,8 @@ def run_authentication_discovery(active_project_id):
         result = inspect_authentication(config, discovery)
         try:
             report_path = save_inspection_report(
-                active_project_id, "authentication_discovery", result
+                active_project_id, "authentication_discovery", result,
+                client_id=active_client_id,
             )
             print("Laporan JSON :", report_path)
         except Exception as report_error:
@@ -748,7 +963,7 @@ def run_generic_uat_inspection(active_project_id):
             return None
 
     try:
-        config = load_scanner_config(active_project_id)
+        config = load_scanner_config(active_project_id, client_id=active_client_id)
         if not _project_authorization_allowed(config):
             return active_project_id
 
@@ -773,7 +988,8 @@ def run_generic_uat_inspection(active_project_id):
         result = inspect_generic_uat(config, discovery)
         try:
             report_path = save_inspection_report(
-                active_project_id, "generic_uat", result
+                active_project_id, "generic_uat", result,
+                client_id=active_client_id,
             )
             print("Laporan JSON :", report_path)
         except Exception as report_error:
@@ -853,7 +1069,7 @@ def manage_project_authorization(active_project_id):
             print("\nPengelolaan otorisasi dibatalkan: belum ada proyek aktif.")
             return None
 
-    config = load_scanner_config(active_project_id)
+    config = load_scanner_config(active_project_id, client_id=active_client_id)
     while True:
         print("\n================================")
         print("       OTORISASI QA PROJECT")
@@ -870,7 +1086,7 @@ def manage_project_authorization(active_project_id):
             if choice == "0":
                 break
             if choice == "1":
-                record = get_authorization(active_project_id)
+                record = get_authorization(active_project_id, client_id=active_client_id)
                 if record is None:
                     print("[INFO] Belum ada otorisasi untuk proyek ini.")
                 else:
@@ -922,12 +1138,13 @@ def manage_project_authorization(active_project_id):
                     ["frontend", "read_only"],
                     expires_at,
                     admin_access_confirmed=(admin_answer == "y"),
+                    client_id=active_client_id,
                 )
                 print("[SUCCESS] Otorisasi tersimpan untuk proyek ini.")
                 print("Authorization ID:", record["authorization_id"])
                 print("Berlaku sampai   :", _format_authorization_expiry(record["expires_at"]))
             elif choice == "3":
-                current = get_authorization(active_project_id)
+                record = get_authorization(active_project_id, client_id=active_client_id)
                 if current is None or current.get("status") != "active":
                     print("[INFO] Tidak ada otorisasi aktif untuk dicabut.")
                     continue
@@ -940,7 +1157,7 @@ def manage_project_authorization(active_project_id):
                     continue
                 revoked_by = input("Nama pencabut otorisasi: ").strip()
                 reason = input("Alasan pencabutan (boleh kosong): ").strip()
-                revoke_authorization(active_project_id, revoked_by, reason)
+                revoke_authorization(active_project_id, revoked_by, reason, client_id=active_client_id)
                 print("[SUCCESS] Otorisasi aktif telah dicabut.")
             else:
                 print("Pilihan tidak valid.")
@@ -962,7 +1179,7 @@ def run_unified_qa_inspection(active_project_id):
             return None
 
     try:
-        config = load_scanner_config(active_project_id)
+        config = load_scanner_config(active_project_id, client_id=active_client_id)
         progress_events = queue.Queue()
         observed_events = []
         outcome = {}
@@ -994,7 +1211,8 @@ def run_unified_qa_inspection(active_project_id):
                 )
                 try:
                     outcome["report_path"] = save_inspection_report(
-                        active_project_id, "unified_qa", result
+                        active_project_id, "unified_qa", result,
+                        client_id=active_client_id,
                     )
                 except Exception as report_error:
                     outcome["report_error"] = report_error
@@ -1195,7 +1413,7 @@ def run_evidence_viewer(active_project_id):
         choice = input("\nPilih menu: ").strip()
 
         if choice == "1":
-            records = list_project_evidence(active_project_id)
+            records = list_project_evidence(active_project_id, client_id=active_client_id)
             if not records:
                 print("\nBelum ada evidence terdaftar untuk proyek ini.")
                 continue
@@ -1211,7 +1429,7 @@ def run_evidence_viewer(active_project_id):
 
         elif choice == "2":
             evidence_id = input("Evidence ID: ").strip()
-            record = get_evidence_details(active_project_id, evidence_id)
+            record = get_evidence_details(active_project_id, evidence_id, client_id=active_client_id)
             print("\nDETAIL EVIDENCE")
             for field in (
                 "evidence_id", "project_id", "evidence_type", "source",
@@ -1222,11 +1440,11 @@ def run_evidence_viewer(active_project_id):
 
         elif choice == "3":
             evidence_id = input("Evidence ID screenshot: ").strip()
-            record = get_evidence_details(active_project_id, evidence_id)
+            record = get_evidence_details(active_project_id, evidence_id, client_id=active_client_id)
             if record.get("evidence_type") != "screenshot":
                 print("Evidence yang dipilih bukan screenshot.")
                 continue
-            screenshot_path = resolve_evidence_path(active_project_id, evidence_id)
+            screenshot_path = resolve_evidence_path(active_project_id, evidence_id, client_id=active_client_id)
             try:
                 open_screenshot_file(screenshot_path)
             except OSError as exc:
@@ -1236,7 +1454,7 @@ def run_evidence_viewer(active_project_id):
 
         elif choice == "4":
             evidence_id = input("Evidence ID yang diverifikasi: ").strip()
-            if verify_evidence(active_project_id, evidence_id):
+            if verify_evidence(active_project_id, evidence_id, client_id=active_client_id):
                 print("Hasil verifikasi: VALID (SHA-256 cocok).")
             else:
                 print("Hasil verifikasi: TIDAK VALID (file hilang atau hash berbeda).")
@@ -1281,7 +1499,7 @@ def run_documentation_generator(active_project_id):
         if choice in ("1", "2", "3", "4"):
             doc_type = {"1": "UAT_Web", "2": "UAT_CMS", "3": "User_Guide_Web", "4": "User_Guide_CMS"}[choice]
             try:
-                record = generate_document_draft(active_project_id, doc_type)
+                record = generate_document_draft(active_project_id, doc_type, client_id=active_client_id)
                 manifest, version = record["manifest"], record["version"]
                 doc_id = manifest["document_id"]
                 print("\nDraft dibuat:", doc_id)
@@ -1291,12 +1509,13 @@ def run_documentation_generator(active_project_id):
                     for item in version["unverified_sections"]:
                         print("-", item)
                 if input("Buka A4 Print Preview? (y/n): ").strip().lower() == "y":
-                    open_document_viewer(active_project_id, doc_id)
+                    open_document_viewer(active_project_id, doc_id,
+                                         client_id=active_client_id)
                 print("DOCX final belum dibuat. Persetujuan hanya tersedia setelah seluruh bagian diverifikasi.")
             except Exception as error:
                 print("\n[INFO] Draft tidak dapat dibuat:", sanitize_text(error))
         elif choice == "5":
-            docs = list_project_document_drafts(active_project_id)
+            docs = list_project_document_drafts(active_project_id, client_id=active_client_id)
             if not docs:
                 print("Belum ada dokumen.")
                 continue
@@ -1312,9 +1531,10 @@ def run_documentation_generator(active_project_id):
                 doc_id = item["document_id"]
                 action = input("Aksi: [1] Preview [2] Acknowledge unverified [3] Approve [4] Export DOCX [Enter] kembali: ").strip()
                 if action == "1":
-                    open_document_viewer(active_project_id, doc_id)
+                    open_document_viewer(active_project_id, doc_id,
+                                         client_id=active_client_id)
                 elif action == "2":
-                    current = get_document(active_project_id, doc_id)["version"]
+                    current = get_document(active_project_id, doc_id, client_id=active_client_id)["version"]
                     if not current.get("unverified_sections"):
                         print("Tidak ada bagian yang belum diverifikasi.")
                     else:
@@ -1323,21 +1543,21 @@ def run_documentation_generator(active_project_id):
                         reviewer = input("Nama reviewer (non-sensitif): ").strip()
                         note = input("Catatan acknowledgment: ").strip()
                         try:
-                            updated = acknowledge_unverified(active_project_id, doc_id, reviewer, note)
+                            updated = acknowledge_unverified(active_project_id, doc_id, reviewer, note, client_id=active_client_id)
                             print("Bagian ditandai terverifikasi. Unverified tersisa:",
                                   len(updated["version"].get("unverified_sections", [])))
                         except ValueError as error:
                             print("[INFO]", sanitize_text(error))
                 elif action == "3":
-                    current = get_document(active_project_id, doc_id)["version"]
+                    current = get_document(active_project_id, doc_id, client_id=active_client_id)["version"]
                     if current.get("unverified_sections"):
                         print("Persetujuan ditolak: masih ada bagian yang belum diverifikasi.")
                         print("Gunakan opsi 2 untuk acknowledgment eksplisit per bagian.")
                     elif input("Konfirmasi: Anda telah memeriksa isi dan evidence? (y/n): ").strip().lower() == "y":
-                        approved = approve_document(active_project_id, doc_id)
+                        approved = approve_document(active_project_id, doc_id, client_id=active_client_id)
                         print("Versi disetujui:", approved["version"].get("status"))
                 elif action == "4":
-                    output = render_approved_docx(active_project_id, doc_id)
+                    output = render_approved_docx(active_project_id, doc_id, client_id=active_client_id)
                     print("DOCX dibuat:", output)
             except (ValueError, IndexError, OSError, RuntimeError) as error:
                 print("[INFO] Aksi dokumen tidak dapat diselesaikan:", sanitize_text(error))
@@ -1354,7 +1574,7 @@ def run_test_run_menu(active_project_id):
             return active_project_id
 
     try:
-        config = load_scanner_config(active_project_id)
+        config = load_scanner_config(active_project_id, client_id=active_client_id)
     except Exception as error:
         print("\n[ERROR] Konfigurasi proyek tidak valid.")
         print("Detail:", sanitize_text(error))
@@ -1363,7 +1583,7 @@ def run_test_run_menu(active_project_id):
     if not _project_authorization_allowed(config):
         return active_project_id
 
-    cases = list_test_cases(active_project_id)
+    cases = list_test_cases(active_project_id, client_id=active_client_id)
     if not cases:
         print("\nBelum ada Test Case untuk proyek ini.")
         print("Buat Test Case terlebih dahulu melalui modul Test Case.")
@@ -1380,7 +1600,7 @@ def run_test_run_menu(active_project_id):
         print("Gunakan menu 14 untuk menyetujui skenario terlebih dahulu.")
         return active_project_id
 
-    run = create_test_run(active_project_id, [c.test_case_id for c in approved])
+    run = create_test_run(active_project_id, [c.test_case_id for c in approved], client_id=active_client_id)
     print(f"\nTest Run dibuat: {run.run_id} (hanya approved & executable)")
 
     base_url = config.base_url
@@ -1393,6 +1613,7 @@ def run_test_run_menu(active_project_id):
         timeout_ms=30000, max_steps=100, save_report=True,
         require_authorization=True, require_approval=True,
         profile_dir=profile_dir, headless=True,
+        client_id=active_client_id,
     )
 
     summary = run.summary or {}
@@ -1428,7 +1649,7 @@ def run_ai_scenario_menu(active_project_id):
             return active_project_id
 
     try:
-        config = load_scanner_config(active_project_id)
+        config = load_scanner_config(active_project_id, client_id=active_client_id)
         project_dir = Path(config.project_dir)
         reports_dir = project_dir / "reports"
         reports = sorted(
@@ -1627,7 +1848,7 @@ def run_test_case_review_menu(active_project_id):
             return active_project_id
 
     try:
-        config = load_scanner_config(active_project_id)
+        config = load_scanner_config(active_project_id, client_id=active_client_id)
         project_dir = Path(config.project_dir)
     except Exception as error:
         print("\n[ERROR] Konfigurasi proyek tidak valid:", sanitize_text(error))
@@ -1636,7 +1857,7 @@ def run_test_case_review_menu(active_project_id):
     from core.test_case_model import list_test_cases, set_test_case_review, ReviewStatus
 
     while True:
-        cases = list_test_cases(active_project_id, projects_dir=project_dir.parent)
+        cases = list_test_cases(active_project_id, projects_dir=project_dir.parent, client_id=active_client_id)
         if not cases:
             print("\nBelum ada Test Case untuk proyek ini.")
             return active_project_id
@@ -1718,7 +1939,7 @@ def run_manual_browser_session_menu(active_project_id):
             return active_project_id
 
     try:
-        config = load_scanner_config(active_project_id)
+        config = load_scanner_config(active_project_id, client_id=active_client_id)
         project_dir = Path(config.project_dir)
     except Exception as error:
         print("\n[ERROR] Konfigurasi proyek tidak valid:", sanitize_text(error))
@@ -1810,6 +2031,9 @@ def main():
 
             elif choice == "15":
                 active_project_id = run_manual_browser_session_menu(active_project_id)
+
+            elif choice == "16":
+                active_project_id = manage_clients(active_project_id)
 
             else:
                 print("Pilihan tidak valid.")

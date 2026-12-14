@@ -93,6 +93,7 @@ class AuthorizationMenuIntegrationTests(unittest.TestCase):
             ["frontend", "read_only"],
             "2026-12-31T23:59:00+07:00",
             admin_access_confirmed=True,
+            client_id=None,
         )
         self.assertIn("Otorisasi tersimpan", output.getvalue())
         self.assertIn("31 Desember 2026, 23:59 WIB", output.getvalue())
@@ -300,7 +301,7 @@ class FrontendQAWorkflowMenuIntegrationTests(unittest.TestCase):
             agent.run_frontend_homepage_scanner("001")
 
         run.assert_called_once()
-        save.assert_called_once_with("001", "frontend_qa", result)
+        save.assert_called_once_with("001", "frontend_qa", result, client_id=None)
         self.assertIn("Gambar", output.getvalue())
         self.assertIn("Tautan", output.getvalue())
 
@@ -449,7 +450,7 @@ class UnifiedQAWorkflowMenuIntegrationTests(unittest.TestCase):
             self.assertEqual(agent.run_unified_qa_inspection("001"), "001")
 
         run.assert_called_once()
-        save.assert_called_once_with("001", "unified_qa", result)
+        save.assert_called_once_with("001", "unified_qa", result, client_id=None)
         self.assertIn("website_discovery", output.getvalue())
         self.assertIn("EV-LOCAL", output.getvalue())
 

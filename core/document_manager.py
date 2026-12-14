@@ -9,6 +9,7 @@ from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 from core.project_manager import PROJECTS_DIR, get_project, validate_project_id
+from core.data_paths import get_projects_dir
 from core.security import sanitize_text
 
 
@@ -101,11 +102,12 @@ def _atomic_replace_json(path, payload):
             pass
 
 
-def _project_dir(project_id):
+def _project_dir(project_id, client_id=None):
     validate_project_id(project_id)
-    get_project(project_id)
-    root = PROJECTS_DIR.resolve()
-    project_path = PROJECTS_DIR / project_id
+    # Fail-closed: klien harus aktif dan project benar-benar milik klien.
+    get_project(project_id, client_id=client_id)
+    root = get_projects_dir(client_id).resolve()
+    project_path = root / project_id
     if project_path.is_symlink():
         raise ValueError("Folder proyek tidak boleh berupa symbolic link.")
     project_dir = project_path.resolve()
@@ -116,10 +118,10 @@ def _project_dir(project_id):
     return project_dir
 
 
-def _document_dir(project_id, document_id):
+def _document_dir(project_id, document_id, client_id=None):
     if not isinstance(document_id, str) or not _DOCUMENT_ID_PATTERN.fullmatch(document_id):
         raise ValueError("Document ID tidak valid.")
-    project_dir = _project_dir(project_id)
+    project_dir = _project_dir(project_id, client_id=client_id)
     docs_root = project_dir / "documentation"
     if docs_root.is_symlink():
         raise ValueError("Folder documentation tidak boleh berupa symbolic link.")
@@ -135,8 +137,8 @@ def _document_dir(project_id, document_id):
     return target
 
 
-def _load_manifest(project_id, document_id):
-    folder = _document_dir(project_id, document_id)
+def _load_manifest(project_id, document_id, client_id=None):
+    folder = _document_dir(project_id, document_id, client_id=client_id)
     manifest_path = folder / "manifest.json"
     if not manifest_path.is_file():
         raise FileNotFoundError(f"Dokumen tidak ditemukan: {document_id}")
@@ -204,9 +206,10 @@ def create_document(
     source_summary=None,
     unverified_sections=None,
     resolved_unverified=None,
+    client_id=None,
 ):
     """Create a new document and its first immutable version."""
-    project_dir = _project_dir(project_id)
+    project_dir = _project_dir(project_id, client_id=client_id)
     document_type = _validate_type(document_type)
     _validate_status(status)
     if not isinstance(title, str) or not title.strip():
@@ -252,7 +255,7 @@ def create_document(
         import shutil
         shutil.rmtree(folder, ignore_errors=True)
         raise
-    return get_document(project_id, document_id)
+    return get_document(project_id, document_id, client_id=client_id)
 
 
 def create_version(
@@ -263,6 +266,7 @@ def create_version(
     source_summary=None,
     unverified_sections=None,
     resolved_unverified=None,
+    client_id=None,
 ):
     """Append a new version; existing version files are never overwritten.
 
@@ -270,7 +274,7 @@ def create_version(
     without first approving it. Approved versions remain immutable on disk
     because each version is written to its own file.
     """
-    folder, manifest = _load_manifest(project_id, document_id)
+    folder, manifest = _load_manifest(project_id, document_id, client_id=client_id)
     version_number = max(item["version"] for item in manifest["versions"]) + 1
     version = _prepare_version(
         content, status, source_summary,
@@ -289,17 +293,17 @@ def create_version(
     manifest["current_version"] = version_number
     manifest["updated_at"] = _now()
     _atomic_replace_json(folder / "manifest.json", manifest)
-    return get_document(project_id, document_id)
+    return get_document(project_id, document_id, client_id=client_id)
 
 
-def acknowledge_unverified(project_id, document_id, reviewer, note=""):
+def acknowledge_unverified(project_id, document_id, reviewer, note="", client_id=None):
     """Move the current version's unverified sections to resolved_unverified.
 
     This records an explicit reviewer acknowledgment rather than silently
     deleting the flag, and clears unverified_sections so the document can be
     approved when every other condition is met.
     """
-    record = get_document(project_id, document_id)
+    record = get_document(project_id, document_id, client_id=client_id)
     manifest, version = record["manifest"], record["version"]
     unverified = version.get("unverified_sections") or []
     if not unverified:
@@ -325,12 +329,13 @@ def acknowledge_unverified(project_id, document_id, reviewer, note=""):
         source_summary=version.get("source_summary"),
         unverified_sections=[],
         resolved_unverified=resolved,
+        client_id=client_id,
     )
 
 
-def approve_document(project_id, document_id):
+def approve_document(project_id, document_id, client_id=None):
     """Explicitly approve the current version after all review flags are cleared."""
-    folder, manifest = _load_manifest(project_id, document_id)
+    folder, manifest = _load_manifest(project_id, document_id, client_id=client_id)
     version_number = manifest["current_version"]
     version_path = folder / f"v{version_number:04d}.json"
     try:
@@ -355,12 +360,12 @@ def approve_document(project_id, document_id):
     entry["approved_at"] = version["approved_at"]
     manifest["updated_at"] = _now()
     _atomic_replace_json(folder / "manifest.json", manifest)
-    return get_document(project_id, document_id)
+    return get_document(project_id, document_id, client_id=client_id)
 
 
-def get_document(project_id, document_id):
+def get_document(project_id, document_id, client_id=None):
     """Return manifest and current version content."""
-    folder, manifest = _load_manifest(project_id, document_id)
+    folder, manifest = _load_manifest(project_id, document_id, client_id=client_id)
     version_number = manifest.get("current_version")
     version_name = f"v{version_number:04d}.json"
     try:
@@ -370,9 +375,9 @@ def get_document(project_id, document_id):
     return {"manifest": manifest, "version": version}
 
 
-def list_documents(project_id, document_type=None):
+def list_documents(project_id, document_type=None, client_id=None):
     """List documents for one project, optionally filtered by type."""
-    project_dir = _project_dir(project_id)
+    project_dir = _project_dir(project_id, client_id=client_id)
     if document_type is not None:
         _validate_type(document_type)
     docs_root = project_dir / "documentation"
@@ -387,7 +392,7 @@ def list_documents(project_id, document_type=None):
         if not _DOCUMENT_ID_PATTERN.fullmatch(folder.name):
             continue
         try:
-            _, manifest = _load_manifest(project_id, folder.name)
+            _, manifest = _load_manifest(project_id, folder.name, client_id=client_id)
         except (FileNotFoundError, ValueError):
             continue
         if document_type is None or manifest.get("document_type") == document_type:

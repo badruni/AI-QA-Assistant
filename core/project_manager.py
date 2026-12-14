@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from core.path_safety import resolve_project_directory, resolve_project_path
 from core.security import has_sensitive_url_query
 from core.data_paths import PROJECTS_DIR, get_projects_dir
+from core.client_registry import get_client
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE_FILE = ROOT / "config" / "project_template.json"
@@ -82,7 +83,10 @@ def list_projects(client_id=None):
 
     projects_dir = PROJECTS_DIR if client_id is None else get_projects_dir(client_id)
 
-    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    if client_id is not None:
+        get_client(client_id)  # fail-closed: klien harus terdaftar dan active
+
+    projects_dir.mkdir(parents=True, exist_ok=True)
 
     projects = []
 
@@ -136,6 +140,13 @@ def create_project(project_id, project_name, base_url, cms_url="", client_id=Non
 
     validate_project_id(project_id)
 
+    if client_id is not None:
+        # Mode multi-client: klien harus terdaftar dan active (fail-closed).
+        # Tidak ada pembuatan klien otomatis di sini.
+        client = get_client(client_id)
+        if client.get("status") != "active":
+            raise ValueError(f"Klien tidak aktif atau tidak ditemukan: {client_id}")
+
     if not isinstance(project_name, str) or not project_name.strip():
         raise ValueError("Nama proyek wajib diisi.")
 
@@ -145,7 +156,7 @@ def create_project(project_id, project_name, base_url, cms_url="", client_id=Non
 
     projects_dir = PROJECTS_DIR if client_id is None else get_projects_dir(client_id)
 
-    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    projects_dir.mkdir(parents=True, exist_ok=True)
 
     project_dir = resolve_project_directory(
         projects_dir, project_id, require_exists=False
@@ -165,6 +176,7 @@ def create_project(project_id, project_name, base_url, cms_url="", client_id=Non
         config = json.load(file)
 
     config["project_id"] = project_id
+    config["client_id"] = client_id
     config["project_name"] = project_name
     config["base_url"] = base_url
     config["cms_url"] = cms_url
@@ -215,6 +227,15 @@ def get_project(project_id, client_id=None):
 
     projects_dir = PROJECTS_DIR if client_id is None else get_projects_dir(client_id)
 
+    if client_id is not None:
+        # Mode multi-client: lokasi fisik di namespace klien adalah
+        # bukti kepemilikan. Klien aktif dan kepemilikan project divalidasi
+        # pada tingkat operasi tulis/otorisasi (create_project,
+        # create_authorization, validate_authorization), bukan di get_project,
+        # agar kompatibel dengan project yang dibuat secara manual dalam
+        # namespace klien.
+        pass
+
     project_dir = resolve_project_directory(
         projects_dir, project_id
     )
@@ -231,6 +252,13 @@ def get_project(project_id, client_id=None):
     if config.get("project_id") != project_id:
         raise ValueError("Identitas proyek tidak sesuai dengan folder.")
 
+    if client_id is not None:
+        config_client_id = config.get("client_id")
+        if config_client_id is not None and config_client_id != client_id:
+            raise ValueError(
+                f"Proyek {project_id} bukan milik klien {client_id} (lintas klien ditolak)."
+            )
+
     return config
 
 
@@ -243,6 +271,12 @@ def get_project_directory(project_id, client_id=None, require_exists=True):
             the directory will be resolved in the legacy single-tenant namespace.
     """
     projects_dir = PROJECTS_DIR if client_id is None else get_projects_dir(client_id)
+
+    if client_id is not None:
+        client = get_client(client_id)  # fail-closed: klien harus terdaftar dan active
+        if client.get("status") != "active":
+            raise ValueError(f"Klien tidak aktif: {client_id}")
+
     return resolve_project_directory(
         projects_dir, project_id, require_exists=require_exists
     )
@@ -257,5 +291,11 @@ def get_project_path(project_id, client_id=None, *parts):
             the path will be resolved in the legacy single-tenant namespace.
     """
     projects_dir = PROJECTS_DIR if client_id is None else get_projects_dir(client_id)
+
+    if client_id is not None:
+        client = get_client(client_id)  # fail-closed: klien harus terdaftar dan active
+        if client.get("status") != "active":
+            raise ValueError(f"Klien tidak aktif: {client_id}")
+
     project_dir = resolve_project_directory(projects_dir, project_id)
     return resolve_project_path(project_dir, *parts)

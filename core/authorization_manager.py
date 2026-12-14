@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from core import project_manager
+from core.client_registry import get_client
 from core.path_safety import resolve_project_path
 from core.security import sanitize_text
 
@@ -66,8 +67,10 @@ def _validate_target_url(target_url):
     return normalized
 
 
-def _authorization_path(project_id):
-    project_dir = project_manager.get_project_directory(project_id)
+def _authorization_path(project_id, client_id=None):
+    # get_project_directory memvalidasi klien (terdaftar & active) dan, melalui
+    # get_project pada caller, kepemilikan project milik klien tersebut.
+    project_dir = project_manager.get_project_directory(project_id, client_id=client_id)
     directory = resolve_project_path(project_dir, AUTHORIZATION_DIRECTORY)
     directory.mkdir(parents=True, exist_ok=True)
     return resolve_project_path(project_dir, AUTHORIZATION_DIRECTORY, AUTHORIZATION_FILE)
@@ -82,8 +85,8 @@ def _empty_document(project_id):
     }
 
 
-def _read_document(project_id):
-    path = _authorization_path(project_id)
+def _read_document(project_id, client_id=None):
+    path = _authorization_path(project_id, client_id=client_id)
     if not path.exists():
         return _empty_document(project_id)
     with path.open("r", encoding="utf-8") as file:
@@ -126,10 +129,16 @@ def _atomic_write(path, document):
 
 def create_authorization(
     project_id, target_url, authorized_by, scope, expires_at,
-    admin_access_confirmed=False
+    admin_access_confirmed=False, client_id=None
 ):
     """Create/replace authorization and append an audit event."""
     project_manager.validate_project_id(project_id)
+    if client_id is not None:
+        # Fail-closed: klien harus aktif dan project benar-benar milik klien.
+        project_manager.get_project(project_id, client_id=client_id)
+        client = get_client(client_id)
+        if client.get("status") != "active":
+            raise ValueError(f"Klien tidak aktif: {client_id}")
     target_url = _validate_target_url(target_url)
     authorized_by = _safe_text(authorized_by, "Nama pemberi otorisasi")
     scope = _validate_scope(scope)
@@ -140,7 +149,7 @@ def create_authorization(
     if not isinstance(admin_access_confirmed, bool):
         raise ValueError("Konfirmasi administrator harus bernilai boolean.")
 
-    document = _read_document(project_id)
+    document = _read_document(project_id, client_id=client_id)
     previous = document.get("current")
     record = {
         "authorization_id": os.urandom(16).hex(),
@@ -162,28 +171,41 @@ def create_authorization(
         ),
         "authorized_by": authorized_by,
     })
-    _atomic_write(_authorization_path(project_id), document)
+    _atomic_write(_authorization_path(project_id, client_id=client_id), document)
     return record.copy()
 
 
-def get_authorization(project_id):
+def get_authorization(project_id, client_id=None):
     """Return a copy of the current authorization, or None."""
     project_manager.validate_project_id(project_id)
-    current = _read_document(project_id).get("current")
+    current = _read_document(project_id, client_id=client_id).get("current")
     return current.copy() if isinstance(current, dict) else None
 
 
-def list_authorization_history(project_id):
+def list_authorization_history(project_id, client_id=None):
     """Return a copy of this project's authorization audit history."""
     project_manager.validate_project_id(project_id)
-    return [item.copy() for item in _read_document(project_id)["history"]]
+    return [item.copy() for item in _read_document(project_id, client_id=client_id)["history"]]
 
 
 def validate_authorization(
-    project_id, target_url, required_scope=None, require_admin_confirmation=False
+    project_id, target_url, required_scope=None, require_admin_confirmation=False,
+    client_id=None
 ):
     """Return (allowed, reason) for the requested target and scope."""
     project_manager.validate_project_id(project_id)
+    if client_id is not None:
+        # Fail-closed: klien harus terdaftar, active, dan project milik klien.
+        try:
+            client = get_client(client_id)
+        except (FileNotFoundError, ValueError):
+            return False, "client_not_found"
+        if client.get("status") != "active":
+            return False, "client_inactive"
+        try:
+            project_manager.get_project(project_id, client_id=client_id)
+        except (FileNotFoundError, ValueError):
+            return False, "project_not_found"
     try:
         target_url = _validate_target_url(target_url)
     except ValueError:
@@ -191,7 +213,10 @@ def validate_authorization(
     if not isinstance(require_admin_confirmation, bool):
         return False, "invalid_admin_confirmation_requirement"
 
-    current = get_authorization(project_id)
+    try:
+        current = get_authorization(project_id, client_id=client_id)
+    except FileNotFoundError:
+        return False, "authorization_missing"
     if current is None:
         return False, "authorization_missing"
     if current.get("status") != "active":
@@ -217,12 +242,14 @@ def validate_authorization(
     return True, "authorized"
 
 
-def revoke_authorization(project_id, revoked_by, reason=""):
+def revoke_authorization(project_id, revoked_by, reason="", client_id=None):
     """Revoke active authorization and append an audit event."""
     project_manager.validate_project_id(project_id)
+    if client_id is not None:
+        project_manager.get_project(project_id, client_id=client_id)
     revoked_by = _safe_text(revoked_by, "Nama pencabut otorisasi")
     safe_reason = _safe_text(reason, "Alasan pencabutan", max_length=500, required=False)
-    document = _read_document(project_id)
+    document = _read_document(project_id, client_id=client_id)
     current = document.get("current")
     if not isinstance(current, dict) or current.get("status") != "active":
         raise ValueError("Tidak ada otorisasi aktif yang dapat dicabut.")
@@ -241,5 +268,5 @@ def revoke_authorization(project_id, revoked_by, reason=""):
         "revoked_by": revoked_by,
         "reason": safe_reason,
     })
-    _atomic_write(_authorization_path(project_id), document)
+    _atomic_write(_authorization_path(project_id, client_id=client_id), document)
     return current.copy()

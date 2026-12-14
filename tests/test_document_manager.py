@@ -20,7 +20,7 @@ class DocumentManagerTests(unittest.TestCase):
         )
         self.project_dir = project_dir
 
-        self.docs_patch = patch.object(document_manager, "PROJECTS_DIR", self.root)
+        self.docs_patch = patch.object(document_manager, "get_projects_dir", lambda client_id=None: self.root)
         self.docs_patch.start()
         self.addCleanup(self.docs_patch.stop)
         self.manager_patch = patch.object(project_manager, "PROJECTS_DIR", self.root)

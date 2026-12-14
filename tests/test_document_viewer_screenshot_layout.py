@@ -12,6 +12,7 @@ import shutil
 import struct
 import tempfile
 import unittest
+import uuid
 import zlib
 from pathlib import Path
 
@@ -163,7 +164,9 @@ class ScreenshotLayoutTests(unittest.TestCase):
 class DocumentViewerScreenshotTests(unittest.TestCase):
     """End-to-end preview layout with real evidence files in a temp project."""
 
-    project_id = "VIEWER16C"
+    project_id = f"VIEWER16C_ISO_{uuid.uuid4().hex[:8]}"
+    _project_dir = None
+    _project_created = False
 
     @classmethod
     def setUpClass(cls):
@@ -179,7 +182,9 @@ class DocumentViewerScreenshotTests(unittest.TestCase):
 
         create_project(cls.project_id, "Checkpoint 16C preview",
                        "http://127.0.0.1:9999")
-        cls.evidence_dir = PROJECTS_DIR / cls.project_id / "evidence"
+        cls._project_created = True
+        cls._project_dir = PROJECTS_DIR / cls.project_id
+        cls.evidence_dir = cls._project_dir / "evidence"
         cls.evidence_dir.mkdir(parents=True, exist_ok=True)
         cls.evidence = {}
         blocks = []
@@ -219,6 +224,53 @@ class DocumentViewerScreenshotTests(unittest.TestCase):
             },
         )
         cls.document_id = record["manifest"]["document_id"]
+
+    @classmethod
+    def tearDownClass(cls):
+        # Hanya hapus direktori yang benar-benar dibuat oleh test ini,
+        # dan hanya jika path berada di bawah PROJECTS_DIR aktif serta
+        # bukan symlink/junction.
+        if not cls._project_created or cls._project_dir is None:
+            cls._project_dir = None
+            cls._project_created = False
+            return
+        try:
+            # Cek symlink/junction pada path asli sebelum resolusi,
+            # agar tidak mengikuti symlink menuju target luar lingkungan test.
+            if cls._project_dir.is_symlink() or getattr(
+                cls._project_dir, "is_junction", lambda: False
+            )():
+                cls._project_dir = None
+                cls._project_created = False
+                return
+
+            resolved = cls._project_dir.resolve()
+            projects_root = PROJECTS_DIR.resolve()
+
+            # Root itu sendiri tidak boleh menjadi target cleanup.
+            if resolved == projects_root:
+                cls._project_dir = None
+                cls._project_created = False
+                return
+
+            # Containment harus divalidasi melalui operasi path,
+            # bukan string prefix, untuk menghindari path traversal.
+            try:
+                resolved.relative_to(projects_root)
+            except ValueError:
+                cls._project_dir = None
+                cls._project_created = False
+                return
+
+            # Setelah semua validasi lulus, hapus direktori yang dibuat test.
+            shutil.rmtree(cls._project_dir, ignore_errors=True)
+        except (OSError, ValueError):
+            # Jika validasi gagal (path tidak valid, symlink, dll.),
+            # jangan menghapus resource tersebut.
+            pass
+        finally:
+            cls._project_dir = None
+            cls._project_created = False
 
     def setUp(self):
         self.viewer = document_viewer.DocumentViewer(self.project_id, self.document_id)

@@ -54,6 +54,22 @@ def get_projects_dir(client_id=None):
     return DATA_ROOT / "clients" / validated / "projects"
 
 
+def get_clients_dir():
+    """Kembalikan direktori induk semua klien (<DATA_ROOT>/clients)."""
+    return DATA_ROOT / "clients"
+
+
+def get_client_dir(client_id):
+    """Kembalikan direktori klien (<DATA_ROOT>/clients/<client_id>).
+
+    client_id wajib diisi dan valid; tidak ada fallback ke legacy.
+    """
+    validated = _validate_client_id(client_id)
+    if validated is None:
+        raise ValueError("client_id wajib diisi dan tidak boleh None.")
+    return get_clients_dir() / validated
+
+
 def get_data_root():
     """Return a validated external data root or fail closed."""
     configured_root = os.environ.get("AI_QA_DATA_DIR", "").strip()
