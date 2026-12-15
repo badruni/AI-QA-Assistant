@@ -15,11 +15,15 @@ import os
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.ai_provider import AIConfig, create_provider, AIProviderUnavailable
+from core.document_manager import create_document, create_version
+from core.evidence_manager import list_evidence, verify_evidence
 from core.findings import Finding
+from core.project_manager import get_project, get_project_directory, validate_project_id
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +86,7 @@ class AIUserGuideGenerator:
     """
 
     def __init__(self, config: AIUserGuideConfig | None = None):
-        self.config = config or AIUserGuide.from_env()
+        self.config = config or AIUserGuideConfig.from_env()
         self._provider: Optional[AIProvider] = None
         self._initialize_provider()
 
@@ -175,7 +179,7 @@ class AIUserGuideGenerator:
         raw_response = self._provider.generate(prompt)
 
         # Parse and validate
-        return self._parse_guide_response(raw_response, document_type)
+        return self._parse_guide_response(raw_response, document_type, discovery_result, scanner_results)
 
     def _build_guide_context(
         self,
@@ -241,10 +245,11 @@ class AIUserGuideGenerator:
         Buat narasi User Guide Web dalam Bahasa Indonesia yang profesional dan
         ringkas. Panduan harus:
         - Merujuk pada halaman yang BENAR ditemukan scanner
-        - Gunakan nama menu, tombol, dan label yang SEBENARNYA dari hasil scanner
-        - Jangan mengarang nama menu, fungsi tombol, atau urutan proses
+        - Gunakan URL, judul, dan jumlah komponen yang SEBENARNYA dari hasil scanner
+        - Jangan mengarang nama menu, tombol, field, prosedur, hak akses,
+          atau instruksi pengguna yang tidak terlihat pada konteks scanner
         - Jika bagian tidak memiliki bukti, tandai untuk review manusia
-        - Gunakan format: "Pilih menu [nama] untuk [aksi]"
+        - Jangan menulis langkah penggunaan kecuali didukung data scanner
         - TANDAI: Semua bagian yang tidak memiliki bukti harus diberi tanda [PERLUNYASAN]
 
         OUTPUT FORMAT (JSON):
@@ -262,6 +267,8 @@ class AIUserGuideGenerator:
         self,
         raw_response: str,
         document_type: str,
+        discovery_result: Dict[str, Any],
+        scanner_results: Optional[Dict[str, Any]],
     ) -> Dict[str, Any]:
         """Parse and validate AI response for User Guide generation."""
 
@@ -269,13 +276,13 @@ class AIUserGuideGenerator:
         json_match = re.search(r'\{[^}]*\}', raw_response, re.DOTALL)
         if not json_match:
             logger.warning("AI User Guide response contained no JSON, using deterministic fallback")
-            return self._deterministic_guide(document_type, {}, {})
+            return self._deterministic_guide(document_type, discovery_result, scanner_results)
 
         try:
             parsed = json.loads(json_match.group(0))
         except json.JSONDecodeError:
             logger.warning("AI User Guide JSON parse failed, using deterministic fallback")
-            return self._deterministic_guide(document_type, {}, {})
+            return self._deterministic_guide(document_type, discovery_result, scanner_results)
 
         # Extract fields with defaults
         guide_content = parsed.get("guide_content", "")
@@ -351,13 +358,17 @@ class AIUserGuideGenerator:
 
             referenced_pages.append(url or f"halaman-{i+1}")
 
-            # Generate navigation sentence based on actual URL/title
+            # Describe the observed page from its actual URL/title. A menu
+            # name is never asserted because the scanner did not observe one.
             if url:
-                # Extract menu/section from URL path
+                # Extract section from URL path (factual reference only)
                 path_parts = url.replace('http://', '').replace('https://', '').split('/')
                 section = path_parts[1] if len(path_parts) > 1 else 'halaman'
 
-                part = f"Pilih menu {section} untuk navigasi ke halaman ini."
+                part = (
+                    f"Halaman {section} ({url}) tercatat pada laporan discovery; "
+                    "nama menu dan instruksi pengguna pada halaman ini belum diverifikasi."
+                )
             else:
                 part = f"Halaman {i+1}: {title} - butuh verifikasi lebih lanjut."
 
@@ -377,8 +388,259 @@ class AIUserGuideGenerator:
             "guide_type": document_type,
             "ai_available": False,
             "ai_requires_review": False,  # Deterministic, no AI review needed
-            "ai_available": False,
             "pages_referenced": referenced_pages,
             "elements_referenced": [],  # Will be populated from scanner
             "unverified_sections": unverified,
         }
+
+
+# -- Document integration (B7-3B) -------------------------------------------
+#
+# Engine level integration: discovery report -> generator -> document_manager.
+# Everything in this section is read-only towards source reports and evidence.
+# Documents are always stored with status NEEDS_REVIEW; no reviewer, review
+# timestamp, or approval is ever fabricated here.
+
+
+def _page_url(page):
+    """Return the observed URL of a report page (generic_uat or discovery)."""
+    if isinstance(page, dict):
+        return page.get("page_url") or page.get("url") or ""
+    return ""
+
+
+def _load_project_reports(project_id, client_id=None):
+    """Read project report files read-only.
+
+    Returns ``(usable, rejected)``. A report whose ``project_id`` does not
+    match the requested project is rejected and never used as a source.
+    """
+    validate_project_id(project_id)
+    get_project(project_id, client_id=client_id)
+    project_root = get_project_directory(project_id, client_id=client_id)
+    root = (project_root / "reports").resolve()
+    try:
+        root.relative_to(project_root)
+    except ValueError:
+        raise ValueError("Folder laporan berada di luar proyek.") from None
+    if not root.exists():
+        return [], []
+    if root.is_symlink():
+        raise ValueError("Folder laporan tidak boleh berupa symbolic link.")
+
+    usable, rejected = [], []
+    for path in sorted(
+        root.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True
+    ):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict) or payload.get("project_id") != project_id:
+            rejected.append(path.name)
+            continue
+        usable.append((path.name, payload))
+    return usable, rejected
+
+
+def _discovery_source(reports):
+    """Return ``(report_name, result)`` from Generic UAT/discovery reports."""
+    for name, payload in reports:
+        if payload.get("inspection_type") != "generic_uat":
+            continue
+        result = payload.get("result")
+        if isinstance(result, dict) and result.get("pages"):
+            return name, result
+    for name, payload in reports:
+        if payload.get("inspection_type") != "unified_qa":
+            continue
+        result = payload.get("result")
+        if not isinstance(result, dict):
+            continue
+        embedded = result.get("generic_uat")
+        if isinstance(embedded, dict) and embedded.get("pages"):
+            return name, embedded
+        discovery = result.get("website_discovery")
+        if isinstance(discovery, dict) and discovery.get("pages"):
+            return name, discovery
+    return None, None
+
+
+def _normalize_pages(result):
+    """Map report pages onto the generator's page shape without inventing data."""
+    pages = []
+    for page in result.get("pages") or []:
+        if not isinstance(page, dict):
+            continue
+        counts = page.get("element_counts") or page.get("component_summary") or {}
+        pages.append({
+            "url": _page_url(page),
+            "title": page.get("title") or "",
+            "http_status": page.get("http_status"),
+            "element_counts": counts if isinstance(counts, dict) else {},
+        })
+    return pages
+
+
+def _evidence_state(project_id, pages, client_id=None):
+    """Verify registered evidence through the evidence manager.
+
+    Evidence whose file is missing, invalid, or whose SHA-256 no longer
+    matches is reported as unverified and is never counted as verified.
+    """
+    records = list_evidence(project_id, client_id=client_id)
+    verified_ids, unverified_ids, verified_urls = [], [], set()
+    for record in records:
+        evidence_id = record.get("evidence_id")
+        try:
+            valid = bool(evidence_id) and verify_evidence(
+                project_id, evidence_id, client_id=client_id
+            )
+        except (KeyError, OSError, TypeError, ValueError):
+            valid = False
+        if valid:
+            verified_ids.append(evidence_id)
+            if record.get("evidence_type") == "screenshot" and record.get("page_url"):
+                verified_urls.add(record["page_url"])
+        else:
+            unverified_ids.append(evidence_id or "unknown")
+
+    page_notes = []
+    for page in pages:
+        url = _page_url(page)
+        if not url or url not in verified_urls:
+            page_notes.append(
+                f"Bukti screenshot untuk halaman {url or '(tanpa URL)'} tidak "
+                "tersedia atau tidak lolos verifikasi SHA-256."
+            )
+    return {
+        "evidence_total": len(records),
+        "evidence_verified": verified_ids,
+        "evidence_unverified": unverified_ids,
+        "page_notes": page_notes,
+    }
+
+
+def create_user_guide_web_draft(project_id, client_id=None, document_id=None,
+                                generator=None):
+    """Create (or version) an actual ``User_Guide_Web`` document.
+
+    Flow:
+      1. Validate ``project_id`` and ``client_id`` against the project store.
+      2. Read project reports read-only; reject reports of another project.
+      3. Use Generic UAT / discovery pages that actually exist, otherwise
+         fail with ``BLOCKED`` and create nothing.
+      4. Run :class:`AIUserGuideGenerator` (AI OFF by default, deterministic
+         fallback, never a provider/network call while disabled).
+      5. Verify evidence existence and SHA-256 through the evidence manager;
+         anything unverified is recorded in ``unverified_sections``.
+      6. Store the document through ``document_manager`` with status
+         ``NEEDS_REVIEW`` (never auto-approved, never DRAFT/APPROVED).
+
+    Args:
+        project_id: project identifier.
+        client_id: optional client namespace.
+        document_id: when given, append a new immutable version instead of
+            creating a new document (append-only versioning).
+        generator: optional pre-configured ``AIUserGuideGenerator`` (tests).
+
+    Returns:
+        The document record from ``document_manager``.
+    """
+    validate_project_id(project_id)
+    project = get_project(project_id, client_id=client_id)
+
+    reports, rejected = _load_project_reports(project_id, client_id=client_id)
+    report_name, discovery = _discovery_source(reports)
+    if discovery is None:
+        raise ValueError(
+            "BLOCKED: laporan Generic UAT/discovery belum tersedia. "
+            "Jalankan Generic UAT Inspection terlebih dahulu."
+        )
+
+    pages = _normalize_pages(discovery)
+    if not pages:
+        raise ValueError("BLOCKED: laporan discovery tidak berisi halaman.")
+
+    guide_generator = generator or AIUserGuideGenerator()
+    guide = guide_generator.generate_guide(
+        {
+            "base_url": discovery.get("base_url") or discovery.get("url") or "",
+            "pages": pages,
+        },
+        document_type="User_Guide_Web",
+    )
+    if guide.get("error"):
+        raise ValueError(f"BLOCKED: {guide['error']}")
+
+    evidence = _evidence_state(project_id, pages, client_id=client_id)
+
+    unverified = []
+
+    def _add(item):
+        text = str(item).strip()
+        if text and text not in unverified:
+            unverified.append(text)
+
+    for item in guide.get("unverified_sections") or []:
+        _add(item)
+    for note in evidence["page_notes"]:
+        _add(note)
+    if guide.get("ai_available"):
+        _add(
+            "Narasi user guide dihasilkan AI dan belum diverifikasi reviewer; "
+            "hanya fakta dari laporan discovery yang boleh dipertahankan."
+        )
+    _add(
+        "Draft ini belum ditinjau reviewer; instruksi hanya boleh digunakan "
+        "setelah konfirmasi manusia."
+    )
+
+    content = {
+        "guide_content": guide.get("guide_content") or "",
+        "guide_type": "User_Guide_Web",
+        "ai_available": bool(guide.get("ai_available")),
+        "ai_requires_review": True,
+        "ai_confidence": guide.get("ai_confidence") or "low",
+        "ai_source": guide.get("ai_source") or "none",
+        "ai_model": guide.get("ai_model") or "",
+        "pages_referenced": [str(item) for item in guide.get("pages_referenced") or []],
+        "elements_referenced": [str(item) for item in guide.get("elements_referenced") or []],
+        "source_pages": [url for url in (_page_url(page) for page in pages) if url],
+        "source_report": report_name,
+    }
+
+    source_summary = {
+        "generator": "AIUserGuideGenerator",
+        "report_files": [report_name],
+        "rejected_report_files": list(rejected),
+        "discovery_pages": len(pages),
+        "evidence_total": evidence["evidence_total"],
+        "evidence_verified": evidence["evidence_verified"],
+        "evidence_unverified": evidence["evidence_unverified"],
+        "ai_available": bool(guide.get("ai_available")),
+    }
+
+    project_name = project.get("project_name") or project_id
+    if document_id is None:
+        return create_document(
+            project_id=project_id,
+            document_type="User_Guide_Web",
+            title=f"User Guide Web - {project_name}",
+            content=content,
+            status="NEEDS_REVIEW",
+            source_summary=source_summary,
+            unverified_sections=unverified,
+            client_id=client_id,
+        )
+    return create_version(
+        project_id=project_id,
+        document_id=document_id,
+        content=content,
+        status="NEEDS_REVIEW",
+        source_summary=source_summary,
+        unverified_sections=unverified,
+        client_id=client_id,
+    )

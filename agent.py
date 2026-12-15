@@ -100,6 +100,7 @@ from modules.ai_scenario_enhancer import AIScenarioEnhancer, AIScenarioEnhancerC
 from modules.documentation_generator import generate_document_draft
 from core.document_viewer import open_document_viewer
 from core.docx_renderer import render_approved_docx
+from core.app_backup import create_backup, verify_backup, rollback, list_backups
 
 ROOT = Path(__file__).resolve().parent
 TEMPLATE = ROOT / "config" / "project_template.json"
@@ -128,6 +129,8 @@ def show_menu(active_project_id=None):
     print("14. Review Test Cases (QA Approval)")
     print("15. Buka sesi browser manual (authorized session reuse)")
     print("16. Kelola Klien (multi-client)")
+    print("17. Backup dan Rollback Aplikasi")
+    print("18. Analisis AI Finding (AI Finding Analysis)")
 
     if active_project_id:
         print(f"\nProyek aktif: {active_project_id}")
@@ -1473,6 +1476,7 @@ def run_documentation_generator(active_project_id):
     from modules.documentation_generator import (
         generate_document_draft, list_project_document_drafts, acknowledge_unverified,
     )
+    from modules.ai_user_guide_generator import create_user_guide_web_draft
     from core.document_viewer import open_document_viewer
     from core.docx_renderer import render_approved_docx
     from core.document_manager import approve_document, get_document
@@ -1493,6 +1497,7 @@ def run_documentation_generator(active_project_id):
         print("4. Buat draft User Guide CMS")
         print("5. Daftar dan review dokumen")
         print("6. Kembali")
+        print("7. Buat draft User Guide Web (AI User Guide Generator)")
         choice = input("Pilih menu: ").strip()
         if choice == "6":
             break
@@ -1561,6 +1566,21 @@ def run_documentation_generator(active_project_id):
                     print("DOCX dibuat:", output)
             except (ValueError, IndexError, OSError, RuntimeError) as error:
                 print("[INFO] Aksi dokumen tidak dapat diselesaikan:", sanitize_text(error))
+        elif choice == "7":
+            try:
+                record = create_user_guide_web_draft(
+                    active_project_id, client_id=active_client_id
+                )
+                manifest, version = record["manifest"], record["version"]
+                print("\nDraft dibuat:", manifest["document_id"])
+                print("Status:", version["status"])
+                print("Bagian perlu ditinjau:", len(version.get("unverified_sections", [])))
+                for item in version.get("unverified_sections", []):
+                    print("-", item)
+                print("Draft tetap NEEDS_REVIEW sampai reviewer mengakui seluruh bagian.")
+            except Exception as error:
+                print("\n[INFO] Draft AI User Guide tidak dapat dibuat:",
+                      sanitize_text(str(error)))
         else:
             print("Pilihan tidak valid.")
     return active_project_id
@@ -1963,6 +1983,243 @@ def run_manual_browser_session_menu(active_project_id):
     return active_project_id
 
 
+def backup_and_rollback_menu():
+    """Menu untuk backup dan rollback aplikasi (non-user data).
+
+    Fungsi ini menyediakan antarmuka berbasis teks untuk:
+    1. Membuat backup aplikasi (source code, bukan data pengguna).
+    2. Daftar backup yang tersedia.
+    3. Memverifikasi integritas backup.
+    4. Melakukan dry-run rollback.
+    5. Melakukan rollback sebenarnya (ke aplikasi sintetik/terpisah).
+
+    Semua operasi menggunakan temporary directory untuk pengujian dan
+    tidak menyentuh DataRoot pengguna.
+    """
+    import tempfile
+    from pathlib import Path
+
+    backup_root = None
+
+    while True:
+        print("\n-------------------------------")
+        print("   Backup dan Rollback Aplikasi")
+        print("-------------------------------")
+        print("1. Buat backup aplikasi")
+        print("2. Daftar backup yang tersedia")
+        print("3. Verifikasi integritas backup")
+        print("4. Dry-run rollback (tidak mengubah file)")
+        print("5. Jalankan rollback (ke aplikasi sintetik)")
+        print("0. Kembali ke menu utama")
+
+        choice = input("\nPilih menu: ").strip()
+
+        try:
+            if choice == "1":
+                print("\nMembuat backup aplikasi...")
+                print("Backup akan disimpan di luar DataRoot pengguna.")
+                temp_root = Path(tempfile.mkdtemp(prefix="app_backup_"))
+                br = temp_root / "backups"
+                br.mkdir(parents=True, exist_ok=True)
+                manifest = create_backup(br)
+                backup_root = br
+                print(f"Backup ID     : {manifest['backup_id']}")
+                print(f"Waktu         : {manifest['timestamp']}")
+                print(f"Jumlah file   : {manifest['file_count']}")
+                print(f"Revision Git  : {manifest.get('git_revision') or '(tidak tersedia)'}")
+                print(f"Lokasi backup : {br}")
+                print("Backup berhasil dibuat.")
+
+            elif choice == "2":
+                if backup_root is None:
+                    print("\nBelum ada backup root yang ditentukan. Buat backup terlebih dahulu.")
+                    continue
+                backups = list_backups(backup_root)
+                if not backups:
+                    print("\nBelum ada backup yang tersedia.")
+                else:
+                    print("\nDaftar backup:")
+                    for b in backups:
+                        print(f"  ID     : {b['backup_id']}")
+                        print(f"  Waktu  : {b['timestamp']}")
+                        print(f"  File   : {b['file_count']}")
+                        print(f"  Git    : {b.get('git_revision') or '(tidak tersedia)'}")
+                        print(f"  Path   : {b['path']}")
+                        print()
+
+            elif choice == "3":
+                if backup_root is None:
+                    print("\nBelum ada backup root yang ditentukan.")
+                    continue
+                backups = list_backups(backup_root)
+                if not backups:
+                    print("\nBelum ada backup yang tersedia.")
+                    continue
+                for b in backups:
+                    v = verify_backup(Path(b["path"]))
+                    status = "VALID" if v["valid"] else "INVALID"
+                    print(f"\nBackup: {b['backup_id']} -> {status}")
+                    if v["errors"]:
+                        for e in v["errors"]:
+                            print(f"  - {e}")
+
+            elif choice == "4":
+                if backup_root is None:
+                    print("\nBelum ada backup root yang ditentukan.")
+                    continue
+                backups = list_backups(backup_root)
+                if not backups:
+                    print("\nBelum ada backup yang tersedia.")
+                    continue
+                print("\nPilih backup untuk dry-run:")
+                for i, b in enumerate(backups, 1):
+                    print(f"  {i}. {b['backup_id']}")
+                sel = input("Pilihan: ").strip()
+                try:
+                    idx = int(sel) - 1
+                    selected = backups[idx]
+                except (ValueError, IndexError):
+                    print("Pilihan tidak valid.")
+                    continue
+                target = Path(tempfile.mkdtemp(prefix="rollback_test_"))
+                _make_synthetic_app_target(target)
+                result = rollback(Path(b["path"]), target, dry_run=True)
+                print(f"\nDry-run rollback: {'BERHASIL' if result['ok'] else 'GAGAL'}")
+                print(f"File yang akan dipulihkan: {len(result['restored_files'])}")
+                if result["errors"]:
+                    for e in result["errors"]:
+                        print(f"  - {e}")
+
+            elif choice == "5":
+                if backup_root is None:
+                    print("\nBelum ada backup root yang ditentukan.")
+                    continue
+                backups = list_backups(backup_root)
+                if not backups:
+                    print("\nBelum ada backup yang tersedia.")
+                    continue
+                print("\nPilih backup untuk rollback:")
+                for i, b in enumerate(backups, 1):
+                    print(f"  {i}. {b['backup_id']}")
+                sel = input("Pilihan: ").strip()
+                try:
+                    idx = int(sel) - 1
+                    selected = backups[idx]
+                except (ValueError, IndexError):
+                    print("Pilihan tidak valid.")
+                    continue
+                print("\n[PERINGATAN] Rollback hanya dilakukan pada aplikasi sintetik")
+                print("             di temporary directory. DataRoot pengguna tidak disentuh.")
+                konfirmasi = input("Lanjutkan rollback? (ketik 'YA'): ").strip()
+                if konfirmasi != "YA":
+                    print("Rollback dibatalkan.")
+                    continue
+                target = Path(tempfile.mkdtemp(prefix="rollback_real_"))
+                _make_synthetic_app_target(target)
+                result = rollback(Path(b["path"]), target, dry_run=False)
+                print(f"\nRollback: {'BERHASIL' if result['ok'] else 'GAGAL'}")
+                print(f"File dipulihkan: {len(result['restored_files'])}")
+                if result["pre_backup_dir"]:
+                    print(f"Cadangan sebelum rollback: {result['pre_backup_dir']}")
+                if result["errors"]:
+                    for e in result["errors"]:
+                        print(f"  - {e}")
+
+            elif choice == "0":
+                break
+
+            else:
+                print("Pilihan tidak valid.")
+
+        except Exception as error:
+            print(f"\n[ERROR] {error}")
+            log_error(
+                activity="Backup dan Rollback Aplikasi",
+                explanation=str(error),
+                causes=["Terjadi kesalahan saat menjalankan operasi backup/rollback."],
+                actions=["Periksa log untuk detail lebih lanjut."],
+            )
+
+
+def _make_synthetic_app_target(target: Path) -> None:
+    """Buat aplikasi sintetik minimal untuk tujuan pengujian rollback."""
+    target.mkdir(parents=True, exist_ok=True)
+    (target / "agent.py").write_text("print('synthetic agent')\n", encoding="utf-8")
+    (target / "requirements.txt").write_text("playwright==1.65.1\n", encoding="utf-8")
+    core_dir = target / "core"
+    core_dir.mkdir()
+    (core_dir / "data_paths.py").write_text("APP_ROOT = Path('.')\n", encoding="utf-8")
+
+
+def ai_finding_analysis_menu(active_project_id):
+    """Run AI finding analysis on the latest Unified QA report.
+
+    Alur:
+    1. Cari laporan Unified QA terbaru
+    2. Validasi project/client
+    3. Jalankan analyze_findings_for_report
+    4. Simpan sidecar dan tampilkan hasil
+
+    """
+    if not active_project_id:
+        print("\nBelum ada proyek aktif.")
+        active_project_id = select_active_project()
+        if not active_project_id:
+            print("AI Finding Analysis tidak dijalankan.")
+            return active_project_id
+
+    try:
+        from pathlib import Path
+        from modules.ai_workflow import analyze_findings_for_report
+
+        config = load_scanner_config(active_project_id, client_id=active_client_id)
+        project_dir = Path(config.project_dir)
+        reports_dir = project_dir / "reports"
+        reports = sorted(
+            reports_dir.glob("unified_qa_*.json"),
+            key=lambda item: item.stat().st_mtime,
+            reverse=True,
+        ) if reports_dir.is_dir() else []
+        if not reports:
+            print("\nBelum ada laporan Unified QA.")
+            print("Jalankan menu 10 terlebih dahulu untuk mengumpulkan data discovery.")
+            return active_project_id
+
+        with reports[0].open("r", encoding="utf-8") as handle:
+            report = json.load(handle)
+        if report.get("project_id") != active_project_id:
+            print("\n[BLOCKED] Project ID laporan tidak sesuai dengan proyek aktif.")
+            return active_project_id
+
+        result = report.get("result") or {}
+        print("\n=== AI Finding Analysis ===")
+        print("Laporan: " + reports[0].name)
+        print("Jumlah temuan: " + str(len(result.get("findings", []))))
+
+        # Validasi sederhana
+        if not result.get("findings"):
+            print("\nTemukan tidak ada temuan di laporan ini.")
+            return active_project_id
+
+        # Jalankan analisis AI off (default)
+        record = analyze_findings_for_report(
+            active_project_id, reports[0], client_id=active_client_id
+        )
+
+        print("\n=== Hasil ===")
+        print(f"Schema: {record.schema_version}")
+        print(f"Analysis Mode: {record.analysis_mode}")
+        print(f"AI OFF: ai_enabled={record.ai_enabled}, ai_used={record.ai_used}")
+        print(f"Review Status: {record.review_status}")
+        print(f"Sidecar disimpan di: {record.source_report_path}")
+        print("\nUntuk merview, gunakan menu 14 (Review Test Cases) atau menu manual.")
+    except Exception as error:
+        print("\n[ERROR] AI Finding Analysis gagal:")
+        print("Detail: " + str(error))
+
+    return active_project_id
+
+
 def main():
     active_project_id = None
 
@@ -2034,6 +2291,11 @@ def main():
 
             elif choice == "16":
                 active_project_id = manage_clients(active_project_id)
+
+            elif choice == "17":
+                backup_and_rollback_menu()
+            elif choice == "18":
+                active_project_id = ai_finding_analysis_menu(active_project_id)
 
             else:
                 print("Pilihan tidak valid.")
