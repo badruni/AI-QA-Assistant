@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import os
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, asdict
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.ai_provider import AIConfig, create_provider, AIProviderUnavailable
+from core.evidence_manager import verify_evidence
+from core.findings import Finding
 
 from modules.ai_scenario_enhancer import AIScenarioEnhancer, AIScenarioEnhancerConfig
 from modules.ai_finding_explainer import AIFindingExplainer, AIFindingExplainerConfig
@@ -27,6 +29,116 @@ from modules.ai_user_guide_generator import AIUserGuideGenerator, AIUserGuideCon
 from modules.ai_q_report_enhancer import AIQAReportEnhancer
 
 logger = logging.getLogger(__name__)
+
+
+# -- Evidence Validation Gate --
+
+@dataclass
+class EvidenceValidationResult:
+    """Hasil validasi evidence per finding untuk Evidence Validation Gate."""
+
+    finding_id: str
+    valid_evidence_ids: Tuple[str, ...]
+    invalid_evidence_ids: Dict[str, str]
+    evidence_validation_status: str  # VALID, PARTIAL, INVALID, NOT_PROVIDED
+    ai_safe: bool
+    ai_called: bool = False
+    ai_execution_status: str = "NOT_CALLED"  # NOT_CALLED / SUCCESS / FAILED
+    fallback_used: bool = False
+    review_required: bool = False
+    validation_details: Tuple[Dict[str, str], ...] = ()
+    error: Optional[str] = None
+
+
+def _validate_evidence_for_finding(
+    project_id: str,
+    finding_id: Optional[str],
+    evidence_ids: Tuple[str, ...],
+    evidence_map: Optional[Dict[str, Any]],
+    client_id: Optional[str] = None,
+) -> EvidenceValidationResult:
+    """Validasi evidence untuk satu finding secara independen.
+
+    Memastikan setiap evidence_id:
+    1. Terdaftar di evidence_map
+    2. File fisik masih ada (verify_evidence)
+    3. SHA-256 cocok (verify_evidence)
+    4. Path aman, bukan symlink (verify_evidence)
+    5. Project/client sesuai (verify_evidence dengan client_id)
+
+    Tidak menggunakan evidence_map sebagai sumber kebenaran yang menggantikan
+    evidence index - verify_evidence selalu dipanggil untuk verifikasi fisik.
+    """
+    # NOT_PROVIDED jika tidak ada evidence_id
+    if not evidence_ids:
+        return EvidenceValidationResult(
+            finding_id=finding_id,
+            valid_evidence_ids=(),
+            invalid_evidence_ids={},
+            evidence_validation_status="NOT_PROVIDED",
+            ai_safe=False,
+            ai_called=False,
+            fallback_used=False,
+            review_required=True,
+            validation_details=(
+                {"evidence_id": None, "reason": "no_evidence_provided"},
+            ),
+            error=None,
+        )
+
+    valid_ids = []
+    invalid_ids = {}
+    details = []
+
+    for eid in evidence_ids:
+        # Cek apakah ada di evidence_map
+        if evidence_map is None or eid not in evidence_map:
+            invalid_ids[eid] = "not_registered"
+            details.append({"evidence_id": eid, "reason": "not_registered"})
+            continue
+
+        # Cek verifikasi fisik (file exists, SHA-256, path safety, symlink, project/client)
+        try:
+            verified = verify_evidence(project_id, eid, client_id=client_id)
+        except KeyError:
+            invalid_ids[eid] = "not_registered"
+            details.append({"evidence_id": eid, "reason": "not_registered"})
+            continue
+        except Exception as exc:
+            invalid_ids[eid] = "verification_error"
+            details.append({"evidence_id": eid, "reason": f"verification_error: {exc}"})
+            continue
+
+        if verified:
+            valid_ids.append(eid)
+            details.append({"evidence_id": eid, "reason": "verified"})
+        else:
+            invalid_ids[eid] = "file_missing_or_hash_mismatch"
+            details.append({"evidence_id": eid, "reason": "file_missing_or_hash_mismatch"})
+
+    # Klasifikasi status
+    if invalid_ids and valid_ids:
+        status = "PARTIAL"
+    elif invalid_ids and not valid_ids:
+        status = "INVALID"
+    else:
+        status = "VALID"
+
+    return EvidenceValidationResult(
+        finding_id=finding_id,
+        valid_evidence_ids=tuple(valid_ids),
+        invalid_evidence_ids=invalid_ids,
+        evidence_validation_status=status,
+        ai_safe=(status == "VALID"),
+        ai_called=False,
+        fallback_used=False,
+        review_required=(status in ("PARTIAL", "INVALID", "NOT_PROVIDED")),
+        validation_details=tuple(details),
+        error=None,
+    )
+
+
+
 
 
 # -- Configuration --
@@ -116,8 +228,17 @@ class AIIntegrationManager:
     the workflow continues completely with deterministic/template behavior.
     """
 
-    def __init__(self, config: AIIntegrationConfig | None = None):
+    def __init__(
+        self,
+        config: AIIntegrationConfig | None = None,
+        client_id: Optional[str] = None,
+    ):
         self.config = config or AIIntegrationConfig.from_env()
+        # Optional tenant context for the Evidence Validation Gate.
+        # None keeps the legacy single-tenant behaviour; an explicit value is
+        # forwarded unchanged to verify_evidence() and never falls back to the
+        # legacy namespace.
+        self._client_id = client_id
         self._scenario_enhancer: Optional[AIScenarioEnhancer] = None
         self._finding_explainer: Optional[AIFindingExplainer] = None
         self._user_guide_generator: Optional[AIUserGuideGenerator] = None
@@ -269,56 +390,220 @@ class AIIntegrationManager:
         self,
         findings: List[Any],
         evidence_map: Optional[Dict[str, Any]] = None,
+        client_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Explain findings with AI-assisted QA language.
 
         Returns dict with 'explanations' list. Each explanation is based on
         actual evidence. AI output always marked needs_review.
+
+        Contract: 'explanations' is always aligned one-to-one with 'findings'.
+        Any finding without an AI explanation receives the deterministic
+        template explanation when fallback is enabled, otherwise an empty
+        string. No exception from the AI layer is allowed to escape.
+
+        Tenant context for evidence verification is resolved in this order:
+        the explicit ``client_id`` argument, then the manager-level
+        ``client_id`` passed to the constructor, then an optional ``client_id``
+        attribute on the finding. ``None`` means legacy single-tenant
+        behaviour and is never treated as a specific client identity.
         """
-        if not self._finding_explainer:
-            # Fallback to deterministic explanations
-            from modules.ai_finding_explainer import AIFindingExplainer
-            explainer = AIFindingExplainer.from_env()
-            if explainer.enabled and explainer._provider:
-                self._finding_explainer = explainer
+        # STEP 1: Validasi evidence per finding (selalu berjalan, meskipun evidence_map None/{})
+        # Metadata disimpan sebagai list paralel dengan findings, bukan dict keyed finding_id,
+        # agar dua finding dengan finding_id sama tetap memiliki metadata independen.
+        validation_results: List[EvidenceValidationResult] = []
+
+        manager_client_id = (
+            client_id if client_id is not None else getattr(self, "_client_id", None)
+        )
+
+        for finding in findings:
+            evidence_ids = tuple(getattr(finding, "evidence_ids", ()) or ())
+            # Ambil project_id dari finding (tidak ada fallback ke "DEFAULT")
+            # Jika project context tidak tersedia, validasi evidence akan gagal secara aman
+            finding_project_id = getattr(finding, "project_id", None)
+            finding_client_id = getattr(finding, "client_id", None)
+            effective_client_id = (
+                manager_client_id
+                if manager_client_id is not None
+                else finding_client_id
+            )
+
+            vr = _validate_evidence_for_finding(
+                project_id=finding_project_id,
+                finding_id=getattr(finding, "finding_id", None),
+                evidence_ids=evidence_ids,
+                evidence_map=evidence_map,
+                client_id=effective_client_id,
+            )
+            validation_results.append(vr)
+
+        # STEP 2: Pisahkan findings yang valid dari yang tidak valid
+        valid_findings: List[tuple] = []
+        invalid_findings: List[tuple] = []
+
+        for i, f in enumerate(findings):
+            vr = validation_results[i]
+            if vr.evidence_validation_status == "VALID":
+                valid_findings.append((i, f))
             else:
-                return self._deterministic_findings(findings)
+                invalid_findings.append((i, f))
 
-        result = self._finding_explainer.explain_findings(findings, evidence_map)
+        # STEP 3: Panggil AI hanya untuk valid_findings, satu per satu
+        ai_descriptions: List[Optional[str]] = [None] * len(findings)
+        ai_error_global = None
+        provider_unavailable_global = None
+        ai_used_any = False
+        fallback_used_any = False
 
-        explanations = result.enhanced_descriptions if result.success else []
+        if valid_findings and self._finding_explainer:
+            if not self._finding_explainer.is_available():
+                provider_unavailable_global = "AI provider unreachable"
+            else:
+                for i, f in valid_findings:
+                    vr = validation_results[i]
 
-        # If AI failed or fallback, add deterministic explanations for missing ones
-        if not result.success and self.config.fallback_to_deterministic:
-            deterministic = self._deterministic_findings(findings)
-            # Merge: use AI where available, deterministic where not
-            all_explanations = []
-            ai_idx = 0
-            for i, finding in enumerate(findings):
-                if ai_idx < len(explanations) and explanations[ai_idx]:
-                    all_explanations.append(explanations[ai_idx])
-                    ai_idx += 1
-                else:
-                    all_explanations.append(deterministic[i] if i < len(deterministic) else "")
-            explanations = all_explanations
+                    # Bangun filtered evidence_map hanya untuk finding ini
+                    filtered_em: Dict[str, Any] = {}
+                    if evidence_map:
+                        for eid in vr.valid_evidence_ids:
+                            if eid in evidence_map:
+                                filtered_em[eid] = evidence_map[eid]
 
+                    # Panggil explainer untuk satu finding saja
+                    try:
+                        explainer_result = self._finding_explainer.explain_findings(
+                            [f], filtered_em
+                        )
+
+                        # Ambil trace akurat dari provider invocation
+                        trace = self._finding_explainer.get_last_call_trace()
+                        if trace:
+                            vr.ai_called = trace.get("provider_called", False)
+                            if trace.get("provider_called") and trace.get("provider_success"):
+                                vr.ai_execution_status = "SUCCESS"
+                            elif trace.get("provider_called") and not trace.get("provider_success"):
+                                vr.ai_execution_status = "FAILED"
+                            else:
+                                vr.ai_execution_status = "NOT_CALLED"
+                            if trace.get("ai_error"):
+                                vr.error = trace["ai_error"]
+                        else:
+                            # Fallback jika trace tidak tersedia (seharusnya tidak terjadi)
+                            vr.ai_called = False
+                            vr.ai_execution_status = "NOT_CALLED"
+
+                        if vr.ai_called and vr.ai_execution_status == "SUCCESS" and not vr.fallback_used:
+                            # Provider berhasil dan hasil AI digunakan
+                            if (
+                                explainer_result.enhanced_descriptions
+                                and len(explainer_result.enhanced_descriptions) > 0
+                            ):
+                                ai_descriptions[i] = explainer_result.enhanced_descriptions[0]
+                                ai_used_any = True
+                                # Deteksi apakah _parse_finding_response secara internal
+                                # mengganti respons AI dengan deterministic fallback.
+                                # Jika deskripsi yang dikembalikan sama dengan template
+                                # deterministik, tandai sebagai fallback_used.
+                                deterministic_desc = (
+                                    self._finding_explainer._deterministic_finding_explanation(f)
+                                )
+                                if ai_descriptions[i] == deterministic_desc:
+                                    vr.fallback_used = True
+                                    fallback_used_any = True
+                            else:
+                                # Success tapi tidak ada deskripsi, gunakan fallback
+                                ai_descriptions[i] = self._simple_deterministic_findings([f])[0]
+                                vr.fallback_used = True
+                                fallback_used_any = True
+                        else:
+                            # Fallback digunakan
+                            vr.fallback_used = True
+                            fallback_used_any = True
+                            ai_descriptions[i] = self._simple_deterministic_findings([f])[0]
+
+                        # Catat error jika ada
+                        if explainer_result.ai_error:
+                            vr.error = explainer_result.ai_error
+                            if not ai_error_global:
+                                ai_error_global = explainer_result.ai_error
+                        if explainer_result.provider_unavailable:
+                            vr.error = explainer_result.provider_unavailable
+                            if not provider_unavailable_global:
+                                provider_unavailable_global = explainer_result.provider_unavailable
+                        # Catat error dari trace (provider exception ditangkap internal)
+                        if trace.get("ai_error"):
+                            if not vr.error:
+                                vr.error = trace["ai_error"]
+                            if not ai_error_global:
+                                ai_error_global = trace["ai_error"]
+
+                    except Exception as exc:
+                        # Exception kabur dari explainer (tidak terjangkau internal)
+                        vr.ai_called = True
+                        vr.ai_execution_status = "FAILED"
+                        vr.fallback_used = True
+                        fallback_used_any = True
+                        vr.error = str(exc)
+                        if not ai_error_global:
+                            ai_error_global = str(exc)
+                        ai_descriptions[i] = self._simple_deterministic_findings([f])[0]
+
+        # STEP 4: Deterministic fallback untuk invalid_findings
+        all_fallback_findings = list(invalid_findings)
+        # Juga tambahkan valid findings yang belum mendapatkan deskripsi AI
+        for i, f in valid_findings:
+            if ai_descriptions[i] is None:
+                all_fallback_findings.append((i, f))
+
+        if all_fallback_findings:
+            det_results = self._simple_deterministic_findings([f for _, f in all_fallback_findings])
+            for i, (idx, f) in enumerate(all_fallback_findings):
+                vr = validation_results[idx]
+                if vr:
+                    vr.fallback_used = True
+                    fallback_used_any = True
+                ai_descriptions[idx] = det_results[i] if i < len(det_results) else ""
+
+        # STEP 5: Gabungkan hasil dalam urutan input
+        merged_explanations = []
+        merged_metadata = []
+
+        for i, f in enumerate(findings):
+            vr = validation_results[i]
+
+            merged_explanations.append(ai_descriptions[i] if ai_descriptions[i] is not None else "")
+            merged_metadata.append(asdict(vr))
+
+        # STEP 6: Kembalikan output kompatibel mundur
         return {
-            "explanations": explanations,
-            "ai_used": result.success and not result.fallback_used,
-            "fallback": result.fallback_used,
-            "ai_error": result.ai_error,
-            "provider_unavailable": result.provider_unavailable,
+            "explanations": merged_explanations,
+            "ai_used": ai_used_any,
+            "fallback": fallback_used_any,
+            "ai_error": ai_error_global,
+            "provider_unavailable": provider_unavailable_global,
             "requires_human_review": True,  # ALWAYS
+            "evidence_validation_metadata": merged_metadata,  # NEW: metadata per finding
         }
 
-    def _deterministic_findings(self, findings: List[Any]) -> List[str]:
-        """Generate deterministic finding explanations as fallback."""
-        from modules.ai_finding_explainer import AIFindingExplainer
+    def _deterministic_findings(
+        self,
+        findings: List[Any],
+        ai_error: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Generate deterministic finding explanations as fallback.
 
-        explainer = AIFindingExplainer.from_env()
-        if explainer.enabled and explainer._provider:
-            return explainer._deterministic_finding_explanation_list(findings)
-        return self._simple_deterministic_findings(findings)
+        Returns a dict consistent with explain_findings() output shape.
+        """
+        explanations = self._simple_deterministic_findings(findings)
+        return {
+            "explanations": explanations,
+            "ai_used": False,
+            "fallback": True,
+            "ai_error": ai_error,
+            "provider_unavailable": None,
+            "requires_human_review": True,
+        }
 
     @staticmethod
     def _simple_deterministic_findings(findings: List[Any]) -> List[str]:
@@ -328,7 +613,19 @@ class AIIntegrationManager:
             desc = (finding.description or "")[:200]
             if not desc.endswith('.'):
                 desc = desc + '.'
-            explanations.append(desc or "Terdapat issue yang membutuhkan investigasi.")
+            parts = []
+            url = getattr(finding, 'url', None)
+            if url:
+                parts.append("Terdapat issue pada " + url)
+            # Finding does not store HTTP status as its own field. Only data
+            # already recorded in the finding (for example inside description)
+            # is used here; never derive or invent a status code.
+            if desc:
+                parts.append(desc)
+            if not parts:
+                explanations.append("Terdapat issue yang membutuhkan investigasi.")
+            else:
+                explanations.append(" ".join(parts))
         return explanations
 
     # --- User Guide Generation Enhancement ---
@@ -344,11 +641,22 @@ class AIIntegrationManager:
         Only supports UAT_Web and User_Guide_Web per M4 specification.
         AI narration always marked needs_review.
         """
+        # M4: Only UAT_Web and User_Guide_Web are targets
+        allowed_types = {"UAT_Web", "User_Guide_Web"}
+        if document_type not in allowed_types:
+            return {
+                "guide_content": "",
+                "guide_type": document_type,
+                "ai_available": False,
+                "ai_requires_review": False,
+                "error": f"Document type '{document_type}' not supported in M4. Use UAT_Web or User_Guide_Web.",
+            }
+
         if not self._user_guide_generator:
             return self._deterministic_user_guide(document_type, discovery_result, scanner_results)
 
         result = self._user_guide_generator.generate_guide(
-            document_type, discovery_result, scanner_results
+            discovery_result, scanner_results, document_type
         )
 
         # Ensure ai_requires_review is always True when AI was attempted
@@ -365,9 +673,9 @@ class AIIntegrationManager:
     ) -> Dict[str, Any]:
         """Generate deterministic User Guide fallback."""
         if not self._user_guide_generator:
-            from modules.ai_user_guide_generator import AIUserGuideGenerator
-            guide_gen = AIUserGuideGenerator.from_env()
-            if guide_gen and guide_gen.config.enabled:
+            from modules.ai_user_guide_generator import AIUserGuideGenerator, AIUserGuideConfig
+            guide_gen = AIUserGuideGenerator(AIUserGuideConfig.from_env())
+            if guide_gen:
                 self._user_guide_generator = guide_gen
 
         if self._user_guide_generator:

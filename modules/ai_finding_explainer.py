@@ -7,7 +7,9 @@ Key principles:
 - AI output is ALWAYS based on actual evidence data
 - AI never invents root causes, dampak, or rekomendasi not supported by evidence
 - Output is always short sentences, one finding per sentence
-- Technical metadata (URL, HTTP status, test status, evidence ID) is preserved
+- Technical metadata that Finding actually stores (URL, evidence IDs) is preserved;
+  Finding has no http_status or test_status field, so those values are never read
+  or invented here
 - Falls back to deterministic templates when AI unavailable
 - Human review always required before report finalization
 """
@@ -100,8 +102,9 @@ class AIFindingExplainer:
     """
 
     def __init__(self, config: AIFindingExplainerConfig | None = None):
-        self.config = config or AIFindingExplainer.from_env()
+        self.config = config or AIFindingExplainerConfig.from_env()
         self._provider: Optional[Any] = None
+        self._last_call_trace: Optional[Dict[str, Any]] = None
         self._initialize_provider()
 
     def _initialize_provider(self):
@@ -210,36 +213,64 @@ class AIFindingExplainer:
         evidence_context = self._build_evidence_context(finding, evidence_map)
         prompt = self._build_finding_prompt(finding, evidence_context)
 
+        # Record provider invocation attempt for accurate metadata
+        self._last_call_trace = {
+            "finding_id": finding.finding_id,
+            "provider_called": False,
+            "provider_success": False,
+            "ai_error": None,
+        }
+
         try:
             raw_response = self._provider.generate(prompt)
+            self._last_call_trace["provider_called"] = True
+            self._last_call_trace["provider_success"] = True
         except Exception as e:
+            self._last_call_trace["provider_called"] = True
+            self._last_call_trace["provider_success"] = False
+            self._last_call_trace["ai_error"] = str(e)
             raise RuntimeError(f"AI generate failed: {e}")
 
         return self._parse_finding_response(raw_response, finding)
+
+    def get_last_call_trace(self) -> Optional[Dict[str, Any]]:
+        """Return the last per-finding provider invocation trace.
+
+        Returns None if no call has been made yet. The trace contains:
+        - finding_id: the finding that was processed
+        - provider_called: whether provider.generate() was invoked
+        - provider_success: whether provider.generate() returned successfully
+        - ai_error: error message if provider failed
+        """
+        return self._last_call_trace
 
     def _build_evidence_context(
         self,
         finding: Finding,
         evidence_map: Optional[Dict[str, Any]],
     ) -> str:
-        """Build evidence context string for AI prompt."""
+        """Build evidence context string for AI prompt.
+
+        Only attributes that exist on the Finding dataclass are used.
+        Finding stores evidence IDs as a tuple and has no http_status or
+        test_status field, so no such metadata is read here.
+        """
         context_parts = []
 
         if finding.url:
             context_parts.append("URL: " + finding.url)
-        if finding.http_status is not None:
-            context_parts.append("HTTP Status: " + str(finding.http_status))
-        if finding.test_status:
-            test_status = finding.test_status
-            if hasattr(test_status, 'value'):
-                test_status = test_status.value
-            context_parts.append("Test Status: " + str(test_status))
-        if finding.evidence_id:
-            context_parts.append("Evidence ID: " + finding.evidence_id)
 
-        if evidence_map and finding.evidence_id in evidence_map:
-            ev = evidence_map[finding.evidence_id]
-            context_parts.append("Evidence File: " + ev.get('file_path', 'N/A'))
+        evidence_ids = tuple(finding.evidence_ids or ())
+        if evidence_ids:
+            context_parts.append("Evidence ID: " + ", ".join(evidence_ids))
+
+        for evidence_id in evidence_ids:
+            evidence = (evidence_map or {}).get(evidence_id)
+            if not isinstance(evidence, dict):
+                continue
+            file_path = evidence.get("file_path")
+            if file_path:
+                context_parts.append(f"Evidence File ({evidence_id}): {file_path}")
 
         return '\n'.join(context_parts)
 
@@ -340,20 +371,15 @@ class AIFindingExplainer:
         self,
         finding: Finding,
     ) -> str:
-        """Generate deterministic finding explanation from template."""
+        """Generate deterministic finding explanation from template.
+
+        Uses only fields that exist on Finding. HTTP status and test status
+        are not part of the Finding contract, so they are not synthesized.
+        """
         parts = []
 
         if finding.url:
             parts.append("Terdapat issue pada " + finding.url)
-
-        if finding.http_status is not None:
-            parts.append("server memberikan respons HTTP " + str(finding.http_status))
-
-        if finding.test_status:
-            test_status = finding.test_status
-            if hasattr(test_status, 'value'):
-                test_status = test_status.value
-            parts.append("status pengujian: " + str(test_status))
 
         base_desc = finding.description or ""
         if base_desc:
@@ -410,7 +436,7 @@ class AIQAReportEnhancer:
     """AI-assisted QA report enhancement (optional, non-breaking)."""
 
     def __init__(self, config: AIFindingExplainerConfig | None = None):
-        self.config = config or AIFindingExplainer.from_env().config
+        self.config = config or AIFindingExplainerConfig.from_env()
 
     def is_available(self) -> bool:
         return self.config.enabled
@@ -427,8 +453,7 @@ class AIQAReportEnhancer:
             return report_data
 
         # Use the finding explainer's logic
-        from modules.ai_finding_explainer import AIFindingExplainer
-        explainer = AIFindingExplainer.from_env()
+        explainer = AIFindingExplainer(AIFindingExplainerConfig.from_env())
         if not explainer.is_available():
             report_data["ai_narration_available"] = False
             return report_data
