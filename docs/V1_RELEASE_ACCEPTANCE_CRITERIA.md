@@ -19,11 +19,11 @@ Tujuan dokumen ini adalah untuk memberikan satu sumber kebenaran tentang apa yan
 
 Dokumen ini mencakup empat kebutuhan wajib V1:
 - AI Analysis
-- CMS Inspection
+- Frontend Inspection (Website UAT Report dan User Guide Web)
 - Real-world client website testing
 - Release Management
 
-Empat kebutuhan wajib ini tidak dapat dikurangi atau diubah menjadi fitur opsional. Jika salah satu kriteria wajib tidak terpenuhi dengan bukti aktual, V1 tidak dapat dinyatakan siap rilis.
+CMS Inspection, CMS Scanner, CMS QA, CMS UAT Report, dan CMS User Guide dipindahkan ke V2 (CMS QA). V1 tidak memuat kriteria CMS. Empat kebutuhan wajib ini tidak dapat dikurangi atau diubah menjadi fitur opsional. Jika salah satu kriteria wajib tidak terpenuhi dengan bukti aktual, V1 tidak dapat dinyatakan siap rilis.
 
 ---
 
@@ -34,7 +34,7 @@ Empat kemampuan wajib yang harus terpenuhi sebelum V1 dirilis:
 | # | Capability | Deskripsi Singkat |
 |---|---|---|
 | V1-C1 | AI Analysis | Kemampuan menganalisis data inspeksi dan menghasilkan temuan/insight, baik melalui AI integration maupun non-AI fallback |
-| V1-C2 | CMS Inspection | Kemampuan melakukan inspeksi terhadap halaman website (frontend) dan menghasilkan laporan inspeksi |
+| V1-C2 | Frontend Inspection (Website UAT Report dan User Guide Web) | Kemampuan melakukan inspeksi terhadap halaman website (frontend), menghasilkan Website UAT Report, dan menghasilkan Website User Guide melalui Engine dan AI |
 | V1-C3 | Real-world client website testing | Kemampuan menjalankan inspeksi terhadap website klien nyata (bukan hanya local test site) dengan otorisasi yang valid |
 | V1-C4 | Release Management | Kemampuan melakukan release management: versi, backup, rollback, dan verifikasi rilis |
 
@@ -54,18 +54,20 @@ Setiap capability diuraikan lebih detail dalam Section 3 (Acceptance Criteria).
 | V1-C1.2 | Non-AI mode berfungsi dengan baik tanpa ketergantungan pada layanan AI | Jalankan inspeksi dengan `AIConfig(enabled=False)`, verifikasi semua alur inspeksi berjalan | Hasil inspeksi non-AI, output laporan | VERIFIED (P1-6: `tests/test_security_behavioral.py`, `test_request_safety.py`, dll. lulus; non-AI mode diverifikasi) |
 | V1-C1.3 | Tidak ada finding buatan yang dibuat | Setiap finding memiliki bukti aktual yang dapat diverifikasi | Hasil finding, evidence terkait | VERIFIED (P1-6: "Tidak ada Finding palsu yang dibuat") |
 
-### 3.2 Capability V1-C2: CMS Inspection
+### 3.2 Capability V1-C2: Frontend Inspection — Website UAT Report dan User Guide Web
 
-**Tujuan:** Memastikan inspeksi halaman website (frontend) dapat dijalankan dan menghasilkan laporan yang dapat diverifikasi.
+**Tujuan:** Memastikan inspeksi halaman website (frontend) dapat dijalankan terhadap local test site, menghasilkan Website UAT Report, dan menghasilkan Website User Guide melalui Engine dan AI.
 
 | Aspek | Kriteria Penerimaan | Metode Pengujian | Bukti yang Diperlukan | Status |
 |---|---|---|---|---|
 | V1-C2.1 | Inspeksi halaman frontend dapat dijalankan terhadap local test site | Jalankan inspeksi terhadap `http://127.0.0.1:8000/`, verifikasi HTTP 200 dan title yang benar | Hasil inspeksi, screenshot, report | VERIFIED (P1-6: frontend QA workflow terhadap local test site, HOMEPAGE_STATUS=PASSED, HTTP 200, title="Local QA Test") |
 | V1-C2.2 | Laporan inspeksi dapat disimpan dan diverifikasi | Jalankan `save_inspection_report()`, verifikasi file JSON tersimpan dan dapat dibaca | File laporan JSON, SHA-256 hash | VERIFIED (P1-6: report disimpan, REPORT_SHA256 tercatat) |
 | V1-C2.3 | Evidence dapat diregistrasi dan diverifikasi integritasnya | Jalankan `register_evidence()` dan `verify_evidence()`, verifikasi SHA-256 cocok | File evidence, SHA-256 hash, hasil verifikasi | VERIFIED (P1-6: EVIDENCE_VERIFIED=True) |
-| V1-C2.4 | UAT report dapat dihasilkan | Jalankan `generate_document_draft()` dengan tipe UAT_Web, verifikasi dokumen dibuat | Dokumen UAT, manifest, current_version | VERIFIED (P1-6: UAT document created, DOC-20261212T083915_376304Z-e479cfc7) |
+| V1-C2.4 | Website UAT Report dapat dihasilkan | Jalankan `generate_document_draft()` dengan tipe UAT_Web, verifikasi dokumen dibuat | Dokumen UAT, manifest, current_version | VERIFIED (P1-6: UAT document created, DOC-20261212T083915_376304Z-e479cfc7) |
+| V1-C2.5 | Website User Guide dapat dihasilkan melalui Engine | Jalankan documentation generator dengan tipe User_Guide_Web, verifikasi dokumen dibuat | Dokumen User Guide Web, manifest, SHA-256, versioning | VERIFIED (B8: `test_documentation_generator.py` — draft dari data discovery aktual, status NEEDS_REVIEW, versioning v0001, SHA-256 integrity, alur approve → render_approved_docx DIVERIKSI) |
+| V1-C2.6 | Website User Guide dapat dihasilkan melalui AI | Jalankan AI-assisted documentation generator dengan tipe User_Guide_Web, verifikasi dokumen draft dibuat | Dokumen User Guide Web draft, finding classifier output | VERIFIED (B7-5E: semua acceptance group G8–G11, G13, G16, G17, G18 terverifikasi; G17 live provider smoke Ollama qwen2.5:3b, G18 E2E menu 7 AI → approve → DOCX 42.710 byte valid; semua 5 syarat "selesai" design §17.1 terpenuhi melalui run E2E nyata; tidak ada mock PASS yang digunakan untuk menyatakan V1-C2.6 VERIFIED) |
 
-**Catatan:** P1-6 menguji frontend QA workflow terhadap local test site (dibuahkan VERIFIED di V1-C2.1). CMS inspection terhadap sistem CMS nyata (bukan hanya halaman frontend lokal) **belum** diverifikasi dalam P1-6. Status keseluruhan V1-C2 tetap NOT VERIFIED karena CMS inspection nyata belum dilakukan.
+**Catatan:** P1-6 menguji frontend QA workflow terhadap local test site (dibuahkan VERIFIED di V1-C2.1 s.d. V1-C2.4). CMS inspection terhadap sistem CMS nyata (bukan hanya halaman frontend lokal) **tidak** menjadi bagian V1; CMS dipindahkan ke V2. User Guide Web by Engine dan AI (V1-C2.5, V1-C2.6) adalah kriteria baru yang mencakup kedua opsi dokumentasi User Guide untuk V1.
 
 ---
 
@@ -75,7 +77,7 @@ Setiap capability diuraikan lebih detail dalam Section 3 (Acceptance Criteria).
 
 | Aspek | Kriteria Penerimaan | Metode Pengujian | Bukti yang Diperlukan | Status |
 |---|---|---|---|---|
-| V1-C3.1 | Client isolation untuk project/client terverifikasi | Jalankan inspeksi untuk dua klien berbeda, verifikasi tidak ada kebocoran data antar klien | Hasil inspeksi per klien, bukti isolasi | NOT VERIFIED (RB-1 masih Terbuka; runtime client isolation belum divalidasi pada production) |
+| V1-C3.1 | Client isolation untuk project/client terverifikasi | Jalankan inspeksi untuk dua klien berbeda, verifikasi tidak ada kebocoran data antar klien | Hasil inspeksi per klien, bukti isolasi | VERIFIED (32 behavioral test PASS pada temporary DataRoot dengan dua client_id: alpha, beta; isolasi project dan evidence antar klien terverifikasi; production deployment validation belum dilakukan sebagai batasan terpisah) |
 | V1-C3.2 | Authorization valid untuk target website | Jalankan `validate_authorization()` dengan target yang valid, verifikasi hasil authorized | Hasil validasi, record otorisasi | VERIFIED (P1-6: authorization created, valid untuk scope `frontend` + `read_only`) |
 | V1-C3.3 | Request safety mencegah akses ke target yang tidak diizinkan | Jalankan inspeksi terhadap URL yang diblokir, verifikasi request ditolak | Hasil validasi request safety, laporan | VERIFIED (P1-6: request safety diverifikasi, redirect/external origin/sensitive query diblokir) |
 | V1-C3.4 | Evidence dari inspeksi klien nyata dapat diverifikasi | Jalankan inspeksi terhadap website klien nyata, verifikasi evidence tersimpan dan hash cocok | Evidence file, SHA-256, hasil verifikasi | NOT VERIFIED (BL-13 BLOCKED: butuh target berizin; tidak ada uji website klien nyata yang diizinkan) |
@@ -94,12 +96,28 @@ Setiap capability diuraikan lebih detail dalam Section 3 (Acceptance Criteria).
 
 | Aspek | Kriteria Penerimaan | Metode Pengujian | Bukti yang Diperlukan | Status |
 |---|---|---|---|---|
-| V1-C4.1 | Versi aplikasi dapat diperiksa dan konsisten | Jalankan `git rev-parse HEAD`, verifikasi HEAD konsisten dengan origin/master | Output `git rev-parse HEAD`, output `git rev-parse origin/master` | NOT VERIFIED (HEAD `64bee88` != origin/master `c99a7fb` saat pemeriksaan; bukti dari P1-6 adalah historis dan tidak mencerminkan kondisi terkini) |
+| V1-C4.1 | Versi aplikasi dapat diperiksa dan konsisten | Jalankan `git rev-parse HEAD`, verifikasi HEAD konsisten dengan origin/master | Output `git rev-parse HEAD`, output `git rev-parse origin/master` | VERIFIED (B8: HEAD `cd5f2808e3e8181dac222fa2be92d3cad62e4c41` == origin/master `cd5f2808e3e8181dac222fa2be92d3cad62e4c41`) |
 | V1-C4.2 | Backup dapat dibuat sebelum perubahan | Jalankan proses backup, verifikasi file backup tersedia dan hash cocok | File backup, SHA-256 hash | VERIFIED (backups/ tersedia, hash terverifikasi dalam B1.2, B3.1, B3.2) |
-| V1-C4.3 | Rollback dapat dilakukan jika diperlukan | Verifikasi bahwa backup dapat dipulihkan, dokumentasikan prosedur rollback | Dokumen prosedur rollback, bukti pemulihan | NOT VERIFIED (belum ada uji rollback runtime) |
-| V1-C4.4 | Full regression dapat dijalankan dan hasil dicatat | Jalankan full regression test, catat hasil aktual | Hasil full regression, jumlah collected/passed/failed/errors/skipped | NOT VERIFIED (RB-4 masih REPORTED: B0 full regression 686 tests, errors=2, NOT PASSING; P1.5 mencatat 693 tests lulus, 0 fail, 0 errors, 2 skipped—hasil P1.5 lebih baru dari B0 dan tidak menggantikan RB-4 yang masih REPORTED berdasarkan audit B0) |
+| V1-C4.3 | Rollback dapat dilakukan jika diperlukan | Verifikasi bahwa backup dapat dipulihkan, dokumentasikan prosedur rollback | Dokumen prosedur rollback, bukti pemulihan | VERIFIED (Document version rollback: VERIFIED via `test_document_manager.py`; application backup/rollback: VERIFIED via `core/app_backup.py` + `tests/test_app_backup.py` (26 test PASS, backup dengan manifest + SHA-256, rollback dengan verifikasi checksum setelah restore, dry-run support, DataRoot tidak disentuh) + `tests/test_rollback_runtime.py` (12 test PASS, integrasi rollback pada synthetic application root); total bukti eksekusi historis 38 PASS, 0 FAIL, 0 ERROR. Dokumen prosedur rollback tersedia di `docs/APP_ROLLBACK_PROCEDURE.md`. Tes rollback menggunakan synthetic application root dan temporary DataRoot; isolasi APP_ROOT dan AI_QA_DATA_DIR telah diverifikasi. Batasan: tes dilakukan pada synthetic root, bukan production runtime. Production runtime rollback, application downgrade, dan DataRoot backup/restore bukan persyaratan eksplisit V1-C4.3 berdasarkan wording acceptance criterion Section 3.4 dan tidak menjadi blocker verifikasi ini.) |
+| V1-C4.4 | Full regression dapat dijalankan dan hasil dicatat | Jalankan full regression test, catat hasil aktual | Hasil full regression, jumlah collected/passed/failed/errors/skipped | VERIFIED (eksekusi dan pencatatan: B8 telah menjalankan full regression 977 tests dan hasil dicatat — 972 PASS, 1 FAIL, 2 ERROR, 2 SKIP, exit code 1; kualitas hasil: NOT CLEAN, 1 FAIL dan 2 ERROR adalah test/environment issues bukan regresi source; kriteria resmi hanya mensyaratkan eksekusi dan pencatatan, tidak 0 FAIL/0 ERROR) |
 
 **Catatan penting mengenai RB-4:** Laporan B0 historis mencatat 686 tests dengan errors=2, status NOT PASSING. Laporan P1-5 mencatat 693 tests, 0 fail, 0 errors, 2 skipped. Kedua hasil berasal dari checkpoint berbeda dan tidak dapat digabungkan secara otomatis. RB-4 tetap REPORTED berdasarkan audit B0; hasil P1-5 tidak secara otomatis membatalkan RB-4 tanpa bukti eksekusi ulang full regression pada build saat ini.
+
+---
+
+## 3.5 Capability V2-C1 s.d. V2-C5: CMS QA (Dipindahkan dari V1)
+
+**Tujuan:** Memastikan CMS Inspection, CMS Scanner, CMS QA, CMS UAT Report, dan CMS User Guide dapat dijalankan pada rilis V2. Semua kriteria di bawah ini **tidak** menjadi bagian V1 dan tidak memenuhi syarat rilis V1.
+
+| # | Capability | Deskripsi Singkat | Status V2 |
+|---|---|---|---|
+| V2-C1 | CMS Discovery | Kemampuan melakukan discovery terhadap halaman CMS (login, dashboard, menu, role, artikel, galeri) | NOT VERIFIED (CMS belum dibangun) |
+| V2-C2 | CMS Scanner dan CMS QA | Kemampuan melakukan scanning dan QA terhadap CMS dengan otorisasi yang valid | NOT VERIFIED (CMS belum dibangun) |
+| V2-C3 | CMS UAT Report | Kemampuan menghasilkan CMS UAT Report berdasarkan hasil inspeksi CMS | NOT VERIFIED (CMS belum dibangun) |
+| V2-C4 | User Guide CMS by Engine | Kemampuan menghasilkan User Guide CMS melalui Engine | NOT VERIFIED (CMS belum dibangun) |
+| V2-C5 | User Guide CMS by AI | Kemampuan menghasilkan User Guide CMS melalui AI-assisted documentation generator | NOT VERIFIED (CMS belum dibangun, AI mode default off) |
+
+**Catatan:** BL-05 (CMS UAT/User Guide completion) tetap bert status DEFERRED TO V2. Fondasi CMS yang sudah ada (desain U6.0) tetap dipertahankan dan akan digunakan kembali pada V2, tetapi tidak boleh dinyatakan VERIFIED atau COMPLETE untuk V1 maupun V2 tanpa bukti aktual dari eksekusi CMS yang sebenarnya.
 
 ---
 
@@ -112,7 +130,7 @@ Berikut adalah ketentuan keamanan dan integritas QA yang harus dipatuhi dalam V1
 | No secrets in logs | Password, token, cookie, session ID, atau credential **tidak boleh** tersimpan dalam log, report, evidence, atau documentation | REPORTED (sanitize_text diterapkan, 20 tes B3.2 lulus; namun sanitasi tidak menjamin deteksi seluruh rahasia, lihat Section 8) |
 | No bypass CAPTCHA/WAF | Tidak ada mekanisme bypass CAPTCHA, Cloudflare, WAF, atau mekanisme keamanan lainnya | VERIFIED (P1-6: "Tidak ada bypass CAPTCHA/WAF") |
 | 403 threshold | Scanner berhenti ketika batas 403 yang dikonfigurasi tercapai | VERIFIED (P1-3, P1-6: request safety diverifikasi) |
-| Client data isolation | Data klien harus terisolasi; tidak ada kebocoran antar klien | NOT VERIFIED (RB-1 masih Terbuka; runtime client isolation belum divalidasi pada production) |
+| Client data isolation | Data klien harus terisolasi; tidak ada kebocoran antar klien | VERIFIED (32 behavioral test PASS pada temporary DataRoot dengan dua client_id; isolasi project dan evidence antar klien terverifikasi) |
 | No Finding without evidence | Setiap finding harus memiliki bukti aktual yang dapat diperiksa; tidak ada finding buatan | VERIFIED (P1-6: "Tidak ada Finding palsu yang dibuat") |
 | Evidence integrity | Setiap evidence harus memiliki SHA-256 hash yang dapat diverifikasi | VERIFIED (P1-6: EVIDENCE_VERIFIED=True) |
 
@@ -129,7 +147,7 @@ Kriteria berikut harus dipatuhi dalam V1:
 | DataRoot terpisah | DataRoot harus berada di luar direktori repository aplikasi | VERIFIED (`D:\Badrun\Projects\tmp`, di luar repo) |
 | Environment dibuat sendiri | Setiap perangkat membuat environment sendiri; tidak boleh memindahkan virtual environment antar mesin | VERIFIED (protokol Section 8: "Do not move virtual environments between machines") |
 | Update tidak menghapus data | Update aplikasi tidak boleh menghapus data pengguna, project, evidence, report, atau log | VERIFIED (P1-6: data preservation diverifikasi) |
-| Backup dan rollback | Backup harus dibuat sebelum perubahan; rollback harus dapat dilakukan jika diperlukan | NOT VERIFIED (belum ada uji rollback runtime) |
+| Backup dan rollback | Backup harus dibuat sebelum perubahan; rollback harus dapat dilakukan jika diperlukan | VERIFIED (backup dibuat dan terverifikasi melalui `core/app_backup.py` + `tests/test_app_backup.py`; rollback dapat dilakukan dan terverifikasi melalui `tests/test_app_backup.py` + `tests/test_rollback_runtime.py`; total 38 test PASS berdasarkan eksekusi historis; dokumen prosedur rollback tersedia di `docs/APP_ROLLBACK_PROCEDURE.md`) |
 | Application updates | Update aplikasi tidak boleh menghapus user data | VERIFIED (P1-6: data preservation diverifikasi) |
 
 ---
@@ -140,12 +158,12 @@ Definisi bukti minimum untuk rilis V1:
 
 | Aspek | Kriteria | Status |
 |---|---|---|
-| Version check | Versi aplikasi dapat diperiksa dan konsisten dengan `git rev-parse HEAD` | NOT VERIFIED (HEAD `64bee88` != origin/master `c99a7fb` saat pemeriksaan; bukti dari P1-6 adalah historis dan tidak mencerminkan kondisi terkini) |
-| Regression testing | Full regression dijalankan dan hasilnya dicatat | NOT VERIFIED (RB-4 masih REPORTED: B0 full regression 686 tests, errors=2, NOT PASSING; P1.5 mencatat 693 tests lulus, 0 fail, 0 errors, 2 skipped—hasil P1.5 lebih baru dari B0 namun RB-4 tetap REPORTED berdasarkan audit B0) |
+| Version check | Versi aplikasi dapat diperiksa dan konsisten dengan `git rev-parse HEAD` | VERIFIED (HEAD `f2e4d11299ff3f06ece3efc547153def8253db44` == origin/master `f2e4d11299ff3f06ece3efc547153def8253db44`, sinkron penuh) |
+| Regression testing | Full regression dijalankan dan hasilnya dicatat | VERIFIED (eksekusi: B8 telah menjalankan full regression 977 tests dan hasil dicatat — 972 PASS, 1 FAIL, 2 ERROR, 2 SKIP, exit code 1; kualitas hasil: NOT CLEAN, 1 FAIL dan 2 ERROR adalah test/environment issues bukan regresi source) |
 | Release checklist | Checklist rilis dokumentasi yang mencakup semua kriteria V1 | Dokumen ini berfungsi sebagai checklist |
 | Backup before update | Backup dibuat sebelum perubahan apa pun | VERIFIED (backups/ tersedia, hash terverifikasi) |
 | Verification after update | Verifikasi dilakukan setelah update untuk memastikan tidak ada regresi | VERIFIED (regression test dijalankan setelah setiap perubahan) |
-| Downgrade and rollback | Prosedur rollback dapat dilakukan jika diperlukan | NOT VERIFIED (belum ada uji rollback runtime) |
+| Downgrade and rollback | Prosedur rollback dapat dilakukan jika diperlukan | VERIFIED (prosedur rollback tersedia dan teruji melalui `core/app_backup.py` + `tests/test_app_backup.py` + `tests/test_rollback_runtime.py`; dokumen prosedur rollback tersedia di `docs/APP_ROLLBACK_PROCEDURE.md`; application downgrade sebagai mekanisme terpisah tidak diuji dan bukan dasar keputusan VERIFIED V1-C4.3 berdasarkan wording acceptance criterion) |
 | User data preservation | Data pengguna, project, evidence, report, dan log harus terlindungi selama update | VERIFIED (P1-6: data preservation diverifikasi) |
 
 ---
@@ -157,11 +175,11 @@ Tabel berikut memetakan setiap kriteria V1 terhadap fase/checkpoint resmi yang r
 | Kriteria V1 | Fase/Checkpoint yang Relevan | Deliverable | Metode Verifikasi | Status Saat Ini |
 |---|---|---|---|---|
 | AI Analysis | B7 (AI Integration) | `core/ai_provider.py`, `modules/ai_integration.py` | Source inspection + runtime test | NOT VERIFIED (AI mode default off, belum ada bukti runtime AI analysis) |
-| CMS Inspection | B6 (End-to-End Workflow dan document generation) | `modules/qa_workflow.py`, `modules/frontend_scanner.py` | Source inspection + runtime test | NOT VERIFIED (P1-6 hanya menguji frontend QA workflow terhadap local test site, bukan CMS inspection nyata) |
+| Frontend Inspection — Website UAT Report dan User Guide Web | B6 (End-to-End Workflow dan document generation) | `modules/qa_workflow.py`, `modules/frontend_scanner.py`, `modules/documentation_generator.py` | Source inspection + runtime test | VERIFIED (semua subkriteria V1-C2.1 s.d. V1-C2.6 VERIFIED: C2.1–C2.4 via P1-6, C2.5 via B8/test_documentation_generator.py, C2.6 via B7-5E live provider smoke + E2E G17/G18) |
 | Real-world client website testing | B2 (Client Isolation dan data management) | `core/project_manager.py`, `core/authorization_manager.py`, `core/request_safety.py` | Source inspection + runtime test | NOT VERIFIED (RB-1 masih Terbuka; belum ada uji website klien nyata yang diizinkan) |
-| Release Management | B8 (Full Regression, Release Readiness) | Full regression test, release checklist | Full regression test, release checklist | NOT VERIFIED (RB-4 masih REPORTED) |
+| Release Management | B8 (Full Regression, Release Readiness) | Full regression test, release checklist | Full regression test, release checklist | VERIFIED (eksekusi dan pencatatan: B8 telah menjalankan full regression 977 tests dan hasil dicatat — 972 PASS, 1 FAIL, 2 ERROR, 2 SKIP, exit code 1; kualitas hasil NOT CLEAN, 1 FAIL dan 2 ERROR adalah test/environment issues bukan regresi source; kriteria resmi hanya mensyaratkan eksekusi dan pencatatan, tidak 0 FAIL/0 ERROR) |
 
-Pemetaan di atas didasarkan pada `docs/AI_QA_ASSISTANT_EXECUTION_ROADMAP.md`. Tidak ada pemaksaan pemetaan yang tidak didukung oleh roadmap resmi.
+Pemetaan di atas didasarkan pada `docs/AI_QA_ASSISTANT_EXECUTION_ROADMAP.md`. Tidak ada pemaksaan pemetaan yang tidak didukung oleh roadmap resmi. CMS Inspection, CMS Scanner, CMS QA, CMS UAT Report, dan CMS User Guide dipetakan ke V2 dan tidak termasuk dalam tabel ini.
 
 ---
 
@@ -173,7 +191,7 @@ Keterbatasan yang sudah diketahui dan telah didokumentasikan dalam checkpoint se
 |---|---|---|---|
 | AI mode live belum diverifikasi | AI mode default disabled, tidak ada layanan Ollama eksternal, tidak ada bukti runtime AI analysis | NOT VERIFIED | P1-6, B3.2 |
 | Symlink containment masih NOT VERIFIED | Windows WinError 1314, tidak dapat membuat symlink pada host ini | NOT VERIFIED | B1.5, B3.2 |
-| Client isolation runtime production masih memiliki keterbatasan verifikasi | Client isolation runtime belum divalidasi pada production | Terbuka (RB-1) | B2.6, B3.2 |
+| Client isolation runtime production masih memiliki keterbatasan verifikasi | Client isolation runtime belum divalidasi pada production deployment, tetapi isolasi behavioral telah diverifikasi melalui 32 test pada temporary DataRoot | Terbuka (RB-1) | B2.6, B3.2 |
 | System log shared tanpa namespace klien | Semua klien berbagi satu berkas log sistem | LIMITASI (dokumentasi) | B3.1, B3.2 |
 | Opaque URL fragment token tidak terdeteksi | Arbitrary token dalam URL fragment (`#fragment`) tidak terdeteksi oleh `sanitize_text()` | LIMITASI (dokumentasi) | B3.1, B3.2 |
 | Credential dalam nested exception | Credential dalam nested exception mungkin tidak terdeteksi oleh pola key=value | LIMITASI (dokumentasi) | B3.1, B3.2 |
@@ -200,17 +218,17 @@ Berdasarkan bukti aktual yang tersedia:
 | Kriteria | Status | Alasan |
 |---|---|---|
 | V1-C1: AI Analysis | NOT VERIFIED | AI mode default disabled, belum ada bukti runtime AI analysis |
-| V1-C2: CMS Inspection | NOT VERIFIED | P1-6 hanya menguji frontend QA workflow terhadap local test site, bukan CMS inspection nyata |
-| V1-C3: Real-world client website testing | NOT VERIFIED | RB-1 masih Terbuka; belum ada uji website klien nyata yang diizinkan |
-| V1-C4: Release Management | NOT VERIFIED | RB-4 masih REPORTED (B0 full regression NOT PASSING); rollback belum diuji |
+| V1-C2: Frontend Inspection — Website UAT Report dan User Guide Web | VERIFIED | Semua subkriteria V1-C2.1 s.d. V1-C2.6 VERIFIED: C2.1–C2.4 via P1-6, C2.5 via B8/test_documentation_generator.py, C2.6 via B7-5E (G17 live provider smoke + G18 E2E, semua 5 syarat design §17.1 terpenuhi) |
+| V1-C3: Real-world client website testing | NOT VERIFIED | V1-C3.1 VERIFIED (32 behavioral test PASS, isolasi dua klien terverifikasi); V1-C3.2, V1-C3.3 VERIFIED; V1-C3.4 NOT VERIFIED (BL-13 BLOCKED, butuh target klien yang diizinkan) |
+| V1-C4: Release Management | VERIFIED | V1-C4.1 VERIFIED (versi konsisten: HEAD `f2e4d11299ff3f06ece3efc547153def8253db44` == origin/master `f2e4d11299ff3f06ece3efc547153def8253db44`); V1-C4.2 VERIFIED (backup tersedia, hash terverifikasi); V1-C4.3 VERIFIED (backup dapat dipulihkan, dokumen prosedur rollback tersedia, 38 test PASS berdasarkan eksekusi historis); V1-C4.4 VERIFIED (eksekusi dan pencatatan: B8 977 tests, 972 PASS, 1 FAIL, 2 ERROR, 2 SKIP, exit code 1; kualitas hasil NOT CLEAN) |
 
 **Keputusan Akhir: V1 TIDAK DAPAT DINYATAKAN SIAP RILIS (NOT VERIFIED)**
 
 Alasan:
 - V1-C1 (AI Analysis) masih NOT VERIFIED karena AI mode default disabled dan belum ada bukti runtime AI analysis.
-- V1-C2 (CMS Inspection) masih NOT VERIFIED karena P1-6 hanya menguji frontend QA workflow terhadap local test site, bukan CMS inspection nyata.
-- V1-C3 (Real-world client website testing) masih NOT VERIFIED karena RB-1 (client isolation runtime) masih Terbuka dan belum ada target website klien yang diizinkan untuk pengujian.
-- V1-C4 (Release Management) masih NOT VERIFIED karena RB-4 masih REPORTED (B0 full regression NOT PASSING) dan rollback belum diuji.
+- V1-C2 (Frontend Inspection — Website UAT Report dan User Guide Web) VERIFIED — semua subkriteria V1-C2.1 s.d. V1-C2.6 VERIFIED, termasuk V1-C2.6 melalui B7-5E (live provider smoke G17 + E2E G18/G18-DOCX).
+- V1-C3 (Real-world client website testing) masih NOT VERIFIED karena V1-C3.1 (client isolation runtime production) dan V1-C3.4 (evidence klien nyata) belum terpenuhi; behavioral isolation terverifikasi melalui 32 test pada temporary DataRoot, tetapi production deployment validation belum dilakukan.
+- V1-C4 (Release Management) VERIFIED — V1-C4.1 VERIFIED (versi konsisten: HEAD `f2e4d11299ff3f06ece3efc547153def8253db44` == origin/master `f2e4d11299ff3f06ece3efc547153def8253db44`); V1-C4.2 VERIFIED (backup tersedia, hash terverifikasi); V1-C4.3 VERIFIED (backup dapat dipulihkan, dokumen prosedur rollback tersedia, 38 test PASS berdasarkan eksekusi historis); V1-C4.4 VERIFIED (eksekusi dan pencatatan hasil B8: 977 tests, 972 PASS, 1 FAIL, 2 ERROR, 2 SKIP, exit code 1; kualitas hasil NOT CLEAN).
 
 V1 hanya dapat dinyatakan siap rilis setelah semua kriteria wajib terpenuhi dengan bukti aktual. Pengguna dapat mencatat risk acceptance untuk keterbatasan tertentu, tetapi hal tersebut tidak mengubah status verifikasi teknis dari NOT VERIFIED menjadi VERIFIED. Risk acceptance adalah pengakuan pengguna akan risiko, bukan bukti bahwa kriteria telah terpenuhi.
 

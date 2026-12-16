@@ -31,21 +31,21 @@
 
 AI QA Assistant adalah aplikasi QA lokal/portabel yang membantu QA Engineer:
 
-1. Melakukan discovery dan scanning website.
+1. Melakukan discovery dan scanning website (frontend).
 2. Memahami struktur halaman dan komponen website.
 3. Mengklasifikasikan komponen berdasarkan katalog universal.
 4. Menghasilkan skenario pengujian yang sesuai dengan isi website.
 5. Menjalankan test case yang didukung execution engine.
 6. Mengumpulkan evidence berdasarkan eksekusi nyata.
-7. Menghasilkan dokumen UAT dan laporan pengujian.
-8. Menghasilkan Website User Guide berdasarkan hasil scan website.
-9. Pada tahap berikutnya, melakukan discovery/scanning CMS serta menghasilkan CMS UAT dan CMS User Guide.
+7. Menghasilkan dokumen UAT dan laporan pengujian (Website UAT Report).
+8. Menghasilkan Website User Guide berdasarkan hasil scan website (melalui Engine dan AI).
+9. Pada tahap V2, melakukan discovery/scanning CMS serta menghasilkan CMS UAT Report dan CMS User Guide (melalui Engine dan AI).
 
 Aplikasi harus tetap berfungsi tanpa AI. AI hanya peningkatan kemampuan dan bukan sumber kebenaran. Skenario/expected result dari AI adalah draft yang wajib ditinjau. Status aktual, Finding, dan evidence hanya boleh berasal dari pengujian yang benar-benar dilakukan.
 
 MyDreamZone tetap menjadi **Built-in QA Playground** lokal untuk dua target:
-1. Frontend MyDreamZone.
-2. CMS MyDreamZone yang belum dibangun.
+1. Frontend MyDreamZone (target V1).
+2. CMS MyDreamZone yang belum dibangun (target V2).
 
 Git Manager dipertahankan; penyempurnaan UI-nya tetap ditunda.
 
@@ -140,12 +140,14 @@ Keempat dokumen adalah **output berbeda**, tetapi tidak memerlukan empat engine 
 
 ### 4.1 Requirement output
 
-| ID | Dokumen | Target | Sumber data | Template acuan | Acceptance criteria inti | Milestone |
-|---|---|---|---|---|---|---|
-| **RQ-DOC-01** | Website UAT | Website | Discovery + skenario + hasil eksekusi + evidence | `Sample-UAT.docx` | Hanya halaman/fitur yang ditemukan; langkah, data uji, expected result; status aktual; evidence tertaut; adaptif terhadap jenis website | J (demo) |
-| **RQ-DOC-02** | CMS UAT | CMS | CMS discovery + role/permission + hasil eksekusi | `Sample-UAT.docx` | Menu/fitur/role yang benar-benar ditemukan; CRUD hanya jika tersedia dan terverifikasi; status aktual; evidence | L (setelah CMS) |
-| **RQ-DOC-03** | Website User Guide | Website | Discovery + observasi navigasi/fitur | Struktur User Guide website | Menjelaskan struktur, halaman, navigasi, fitur yang diamati; tanpa instruksi untuk fitur yang tidak ditemukan | J (demo) |
-| **RQ-DOC-04** | CMS User Guide | CMS | CMS discovery + observasi login/menu/field/tombol | `Sample-User_Guide_CMS.docx` | Login, dashboard, menu/submenu, field, tombol, role/permission; CRUD hanya jika terverifikasi; tanpa mengarang perilaku | L (setelah CMS) |
+| ID | Dokumen | Target | Versi Rilis | Sumber data | Template acuan | Acceptance criteria inti | Milestone |
+|---|---|---|---|---|---|---|---|
+| **RQ-DOC-01** | Website UAT | Website | V1 | Discovery + skenario + hasil eksekusi + evidence | `Sample-UAT.docx` | Hanya halaman/fitur yang ditemukan; langkah, data uji, expected result; status aktual; evidence tertaut; adaptif terhadap jenis website | J (demo) |
+| **RQ-DOC-02** | CMS UAT | CMS | V2 | CMS discovery + role/permission + hasil eksekusi | `Sample-UAT.docx` | Menu/fitur/role yang benar-benar ditemukan; CRUD hanya jika tersedia dan terverifikasi; status aktual; evidence | L (setelah CMS) |
+| **RQ-DOC-03** | Website User Guide | Website | V1 | Discovery + observasi navigasi/fitur | Struktur User Guide website | Menjelaskan struktur, halaman, navigasi, fitur yang diamati; tanpa instruksi untuk fitur yang tidak ditemukan | J (demo) |
+| **RQ-DOC-04** | CMS User Guide | CMS | V2 | CMS discovery + observasi login/menu/field/tombol | `Sample-User_Guide_CMS.docx` | Login, dashboard, menu/submenu, field, tombol, role/permission; CRUD hanya jika terverifikasi; tanpa mengarang perilaku | L (setelah CMS) |
+
+Website UAT dan Website User Guide adalah deliverable V1. CMS UAT dan CMS User Guide adalah deliverable V2 dan **tidak boleh** menjadi syarat rilis V1.
 
 ### 4.2 Aturan isi dokumen
 
@@ -358,13 +360,15 @@ Pemisahan yang wajib dijaga:
 
 ## 9. Empat dokumen output: roadmap setelah CMS
 
-| Tahap | Deliverable | Dependensi | Acceptance criteria |
-|---|---|---|---|
-| L1 | CMS UAT generation | U6.6/U6.7 + CMS test run | Skenario/menu/role aktual; CRUD hanya jika terverifikasi; status dan evidence aktual |
-| L2 | CMS User Guide generation | U6.6/U6.7 + observasi CMS | Login, dashboard, menu/submenu, field, tombol, role; tanpa mengarang |
-| L3 | Traceability CMS | Evidence + report + test run | Dokumen → test case → execution → evidence |
+| Tahap | Deliverable | Versi Rilis | Dependensi | Acceptance criteria |
+|---|---|---|---|---|
+| L1 | CMS UAT generation | V2 | U6.6/U6.7 + CMS test run | Skenario/menu/role aktual; CRUD hanya jika terverifikasi; status dan evidence aktual |
+| L2 | CMS User Guide generation | V2 | U6.6/U6.7 + observasi CMS | Login, dashboard, menu/submenu, field, tombol, role; tanpa mengarang |
+| L3 | Traceability CMS | V2 | Evidence + report + test run | Dokumen → test case → execution → evidence |
 
-CMS UAT dan CMS User Guide **tidak boleh** dinyatakan siap hanya karena desain CMS atau Playground selesai. Keduanya memerlukan hasil scanning dan pengujian aktual.
+CMS UAT dan CMS User Guide **tidak boleh** dinyatakan siap hanya karena desain CMS atau Playground selesai. Keduanya memerlukan hasil scanning dan pengujian aktual. Kedua deliverable ini adalah bagian V2 dan tidak merupakan prasyarat rilis V1.
+
+Website UAT dan Website User Guide adalah deliverable V1 dan harus lulus acceptance criteria masing-masing sebelum V1 dapat dirilis.
 
 ---
 

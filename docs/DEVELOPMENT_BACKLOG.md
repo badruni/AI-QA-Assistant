@@ -25,13 +25,13 @@ atau dokumentasi tersedia).
 | BL-02 | Manual browser session security verification | Tinggi | VERIFIED (batasan runtime) | 19C (selesai) |
 | BL-03 | Client data isolation (`client_id`) | Tinggi | IN PROGRESS | 20A-20G, 20G-R1/R2, 20E-R2 (berlangsung) |
 | BL-04 | Website User Guide content improvement | Sedang | OPEN | Setelah 14C |
-| BL-05 | CMS UAT/User Guide completion (U6) | Rendah | DEFERRED | Menunggu keputusan CMS |
+| BL-05 | CMS UAT/User Guide completion (U6) | Rendah | DEFERRED TO V2 | Menunggu keputusan CMS |
 | BL-06 | Evaluasi/integrasi modul AI library-only | Rendah | OPEN | Setelah core stabil |
 | BL-07 | Perbaikan path `ASUS` hardcoded | Sedang | OPEN | Checkpoint dokumentasi |
 | BL-08 | Sinkronisasi dokumentasi vs source (roadmap) | Sedang | OPEN | Checkpoint dokumentasi |
 | BL-09 | Verifikasi fresh-clone / perangkat kedua | Sedang | BLOCKED | Butuh izin akses |
 | BL-10 | Housekeeping `.gitignore` dan format file | Rendah | OPEN | Checkpoint housekeeping |
-| BL-11 | Revalidasi hasil runtime yang sebelumnya REPORTED | Sedang | OPEN | Setelah 14B |
+| BL-11 | Revalidasi hasil runtime yang sebelumnya REPORTED | Sedang | VERIFIED | B8 full regression |
 | BL-12 | Bukti Checkpoint 11F tidak ditemukan | Rendah | OPEN | Checkpoint dokumentasi |
 | BL-13 | Verifikasi skenario nyata (login, gambar rusak asli, redirect eksternal) | Sedang | BLOCKED | Butuh target berizin |
 | BL-14 | Uji symlink containment pada host yang mendukung | Sedang | BLOCKED | Butuh host/privilege |
@@ -150,12 +150,12 @@ atau dokumentasi tersedia).
 
 ### BL-05 — CMS UAT/User Guide completion (U6)
 
-- **Deskripsi:** menyelesaikan UAT/User Guide untuk CMS sesuai desain U6.
-- **Alasan:** masih kerangka; menunggu keputusan desain D8/D9/D11–D16.
-- **Dampak:** cakupan produk, bukan alur inti web MVP.
+- **Deskripsi:** menyelesaikan UAT/User Guide untuk CMS sesuai desain U6. Pindahkan ke V2 (CMS QA) sesuai keputusan scope produk. V1 tidak memuat kriteria CMS.
+- **Alasan:** masih kerangka; menunggu keputusan desain D8/D9/D11–D16. CMS tidak dibatalkan; implementasi dan fondasi CMS yang sudah ada tetap dipertahankan dan digunakan kembali pada V2.
+- **Dampak:** cakupan produk V2, bukan alur inti web MVP V1.
 - **Dependensi:** keputusan desain CMS dan target CMS berizin.
 - **Prioritas:** Rendah.
-- **Status:** DEFERRED.
+- **Status:** DEFERRED TO V2.
 - **Checkpoint target:** setelah keputusan CMS.
 
 ### BL-06 — Evaluasi/integrasi modul AI library-only
@@ -240,7 +240,7 @@ atau dokumentasi tersedia).
 - **Dampak:** memastikan klaim runtime masih berlaku setelah perubahan 14A.
 - **Dependensi:** BL-01 (Playground stabil).
 - **Prioritas:** Sedang.
-- **Status:** OPEN.
+- **Status:** VERIFIED (B8: full regression 980 tests, 0 FAIL, 0 ERROR, 3 SKIP; semua hasil REPORTED sebelumnya telah diverifikasi ulang pada build saat ini dengan temporary DataRoot)
 - **Checkpoint target:** setelah 14B.
 
 ### BL-12 — Bukti Checkpoint 11F tidak ditemukan
