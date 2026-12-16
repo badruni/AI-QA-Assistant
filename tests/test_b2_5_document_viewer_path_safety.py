@@ -165,6 +165,7 @@ class DocumentViewerPathSafetyTests(unittest.TestCase):
         record = records[0]
 
         viewer = DocumentViewer("PROJ", doc_id, client_id="alpha")
+        self.addCleanup(viewer.root.destroy)
         result = viewer._evidence_image_path(record)
         self.assertEqual(result, img.resolve())
 
@@ -305,6 +306,7 @@ class DocumentViewerLegacyCompatibilityTests(unittest.TestCase):
         bad_record["file_path"] = "../outside.png"
 
         viewer = DocumentViewer("LEGACY_TRAVERSAL", _make_document("LEGACY_TRAVERSAL"))
+        self.addCleanup(viewer.root.destroy)
         self.assertIsNone(viewer._evidence_image_path(bad_record))
 
 

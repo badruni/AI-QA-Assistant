@@ -514,7 +514,7 @@ class DocumentViewer:
                         image_path = self._evidence_image_path(record)
                         if image_path is None:
                             raise ValueError("Format evidence tidak didukung.")
-                        photo = tk.PhotoImage(file=str(image_path))
+                        photo = tk.PhotoImage(master=self.root, file=str(image_path))
                         box_w = max(1, int(op["width"] * scale))
                         box_h = max(1, int(op["height"] * scale))
                         subsample, zoom = _fitted_subsample_zoom(
