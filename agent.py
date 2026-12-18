@@ -2202,8 +2202,23 @@ def ai_finding_analysis_menu(active_project_id):
             return active_project_id
 
         # Jalankan analisis AI off (default)
+        # AI tetap OFF secara default; konfigurasi environment dapat mengaktifkannya.
+        from modules.ai_integration import AIIntegrationConfig
+
+        ai_enabled = os.environ.get("AI_QA_AI_ENABLED", "").strip().lower() in {
+            "1", "true", "yes", "on"
+        }
+        ai_config = AIIntegrationConfig(
+            ai_enabled=ai_enabled,
+            ai_provider=os.environ.get("AI_QA_AI_PROVIDER", "ollama").strip() or "ollama",
+            ai_model=os.environ.get("AI_QA_AI_MODEL", "qwen2.5:3b").strip() or "qwen2.5:3b",
+            ai_endpoint=os.environ.get(
+                "AI_QA_AI_ENDPOINT", "http://localhost:11434"
+            ).strip() or "http://localhost:11434",
+        )
         record = analyze_findings_for_report(
-            active_project_id, reports[0], client_id=active_client_id
+            active_project_id, reports[0],
+            client_id=active_client_id, ai_config=ai_config,
         )
 
         print("\n=== Hasil ===")
@@ -2211,7 +2226,7 @@ def ai_finding_analysis_menu(active_project_id):
         print(f"Analysis Mode: {record.analysis_mode}")
         print(f"AI OFF: ai_enabled={record.ai_enabled}, ai_used={record.ai_used}")
         print(f"Review Status: {record.review_status}")
-        print(f"Sidecar disimpan di: {record.source_report_path}")
+        print("Sidecar analisis tidak disimpan (mode Menu 18).")
         print("\nUntuk merview, gunakan menu 14 (Review Test Cases) atau menu manual.")
     except Exception as error:
         print("\n[ERROR] AI Finding Analysis gagal:")

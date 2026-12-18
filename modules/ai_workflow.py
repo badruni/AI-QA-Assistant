@@ -215,15 +215,33 @@ def analyze_findings_for_report(project_id, report_path, client_id=None,
     }
 
     # Determine mode: AI-on only if explicitly configured
+    ai_error = None
+    provider_flags = None  # per-item: True bila penjelasan berasal dari provider
     if ai_config is not None and ai_config.ai_enabled:
         # AI-on mode
-        explanations = _ai_on_explanations(findings, ai_config)
+        explanations, ai_error = _ai_on_explanations(findings, ai_config)
         analysis_mode = ANALYSIS_MODE_AI_ON
         ai_enabled = True
-        ai_used = True
-        # Build AI items with provider-generated explanations
-        items, summary = _build_ai_on_items(findings, states, records, explanations,
-                                            ai_config)
+        if ai_error is None:
+            # Deteksi partial fallback: AIFindingExplainer menyisipkan teks
+            # deterministik untuk temuan yang gagal tanpa menaikkan flag
+            # fallback_used-nya, sehingga teks yang identik dengan template
+            # deterministik adalah satu-satunya sinyal jujur per-item.
+            deterministic = _deterministic_explanations(findings)
+            provider_flags = [
+                text != template
+                for text, template in zip(explanations, deterministic)
+            ]
+            if not all(provider_flags):
+                ai_error = "provider_partial_fallback"
+        if provider_flags is None:
+            # Provider gagal penuh atau tidak ada temuan: nol penjelasan
+            # berasal dari provider.
+            provider_flags = [False] * len(findings)
+        ai_used = any(provider_flags)
+        # Build AI items with per-item provider provenance
+        items, summary = _ai_on_items(findings, states, records, explanations,
+                                      ai_config, provider_flags=provider_flags)
     else:
         # AI-off mode (B7-1 guaranteed): deterministic fallback, no provider
         explanations = _deterministic_explanations(findings)
@@ -242,13 +260,18 @@ def analyze_findings_for_report(project_id, report_path, client_id=None,
 
     # Build the AI dict
     if ai_enabled and ai_config is not None:
+        # "Sukses penuh" hanya bila SEMUA penjelasan berasal dari provider.
+        # Fallback parsial tetap dilaporkan: fallback_used=true + error terisi
+        # (desain B7-2 baris 80/81), dengan used=true karena provider memang
+        # menghasilkan sebagian penjelasan.
+        full_success = bool(provider_flags) and all(provider_flags)
         ai_dict = {
             "enabled": True,
             "provider": ai_config.ai_provider,
             "model": ai_config.ai_model,
-            "used": True,
-            "fallback_used": False,
-            "error": None,
+            "used": ai_used,
+            "fallback_used": not full_success,
+            "error": None if full_success else (ai_error or "provider_error"),
         }
     else:
         ai_dict = {
@@ -292,62 +315,76 @@ def analyze_findings_for_report(project_id, report_path, client_id=None,
 
 
 def _ai_on_explanations(findings, ai_config):
-    """Generate AI explanations using the provider, with deterministic fallback."""
+    """Generate AI explanations using the provider.
+
+    Returns ``(explanations, ai_error)``. ``ai_error`` is ``None`` only when
+    the provider produced the explanations; otherwise it is a short,
+    secret-free reason code and the deterministic fallback is used instead
+    (B7-2 contract: ``ai.fallback_used`` must be true when fallback ran).
+    """
     try:
-        # Try to use the provider
-        provider = create_provider(AIConfig(
-            enabled=True,
-            provider=ai_config.ai_provider,
-            endpoint=ai_config.ai_endpoint,
-            model=ai_config.ai_model,
-            timeout=30,
-        ))
-        if provider is None:
-            # Provider disabled, fall back to deterministic
-            return _deterministic_explanations(findings)
-
-        # Check if provider is available
-        if not provider.is_available():
-            return _deterministic_explanations(findings)
-
-        # Generate explanations using the provider
-        result = provider.generate  # This is a bound method; we'll use the explainer
-        # Actually, use the finding explainer which handles provider integration
-        from modules.ai_finding_explainer import AIFindingExplainer
+        if not findings:
+            # Nothing to explain: report honestly that the provider was not
+            # used instead of claiming an AI run that never happened.
+            return [], "no_findings"
         explainer = AIFindingExplainer(AIFindingExplainerConfig(
             enabled=True,
             provider=ai_config.ai_provider,
             model=ai_config.ai_model,
             endpoint=ai_config.ai_endpoint,
         ))
+        if not explainer.is_available():
+            return _deterministic_explanations(findings), "provider_unavailable"
+
         result = explainer.explain_findings(findings)
-        if result.success and result.enhanced_descriptions:
-            return list(result.enhanced_descriptions)
+        if result.success and len(result.enhanced_descriptions) == len(findings):
+            return list(result.enhanced_descriptions), None
+        if getattr(result, "provider_unavailable", None):
+            return _deterministic_explanations(findings), "provider_unavailable"
+        return _deterministic_explanations(findings), "provider_error"
 
-    except Exception as e:
-        # Any error during AI provider usage falls back to deterministic
-        pass
+    except Exception:
+        # Any error during AI provider usage falls back to deterministic.
+        # Raw exception text is deliberately not copied into the record so
+        # that no credential or endpoint detail can leak into the sidecar.
+        return _deterministic_explanations(findings), "provider_error"
 
-    # Deterministic fallback
-    return _deterministic_explanations(findings)
 
+def _ai_on_items(findings, states, records, explanations, ai_config,
+                 provider_flags=None):
+    """Build AI-on mode items with provider-generated explanations.
 
-def _ai_on_items(findings, states, records, explanations, ai_config):
-    """Build AI-on mode items with provider-generated explanations."""
+    ``provider_flags`` carries one boolean per item: ``True`` when the
+    explanation came from the AI provider, ``False`` when the deterministic
+    fallback produced it (partial provider failure). ``None`` keeps the
+    historical behaviour where every item is provider-originated.
+    """
     items = []
-    ai_items_count = 0
+    verified = no_evidence = unverified = failures = 0
+    flags = ([True] * len(explanations) if provider_flags is None
+             else list(provider_flags))
 
-    for finding, explanation in zip(findings, explanations):
+    for index, (finding, explanation) in enumerate(zip(findings, explanations)):
+        origin = "ai" if index < len(flags) and flags[index] else "deterministic"
         ids = tuple(finding.evidence_ids or ())
         item_states = [states[eid] for eid in ids]
         if not ids:
-            status = "no_evidence"
+            status, reason = "no_evidence", "no_evidence"
         elif any(not s["present"] for s in item_states):
             status = "missing"
+            reason = _reason("evidence_not_registered", ids, item_states, "present")
         elif any(not s["verified"] for s in item_states):
             status = "unverified"
+            reason = _reason("evidence_unverified", ids, item_states, "verified")
         else:
-            status = "verified"
+            status, reason = "verified", None
+
+        if status == "verified":
+            analysis_status, verified = "ai_pending_review", verified + 1
+        elif status == "no_evidence":
+            analysis_status, no_evidence = "blocked_no_evidence", no_evidence + 1
+        else:
+            analysis_status, unverified = "blocked_unverified_evidence", unverified + 1
 
         text = _clip_explanation(explanation)
         url = sanitize_url(finding.url) if finding.url else None
@@ -357,34 +394,32 @@ def _ai_on_items(findings, states, records, explanations, ai_config):
             "evidence_ids_known": bool(ids) and all(s["present"] for s in item_states),
             "claims_no_new_status": _claims_no_new_status(text, finding),
         }
-
         if not (validation["url_present"] and validation["length_ok"]
                 and validation["claims_no_new_status"]):
-            failures += 1  # Note: failures var not defined in this scope - need to handle
-
+            failures += 1
         items.append({
             "finding_id": finding.finding_id,
             "evidence_ids": list(ids),
             "evidence_verified": status == "verified",
             "evidence_status": status,
-            "analysis_status": f"ai_pending_review",  # AI-on mode status
+            "analysis_status": analysis_status,
             "url": url,
             "explanation": text,
-            "origin": "ai",
+            "origin": origin,
             "validation": validation,
-            "skipped_reason": None,
+            "skipped_reason": reason,
         })
 
-    # placeholder summary - actual counting would need the failures var
+    ai_items = sum(1 for item in items if item["origin"] == "ai")
     summary = {
         "total_findings": len(findings),
         "analyzed": len(items),
-        "ai_items": len(items),
-        "deterministic_items": 0,
-        "evidence_verified_findings": 0,
-        "blocked_no_evidence": 0,
-        "blocked_unverified_evidence": 0,
-        "validation_failures": 0,
+        "ai_items": ai_items,
+        "deterministic_items": len(items) - ai_items,
+        "evidence_verified_findings": verified,
+        "blocked_no_evidence": no_evidence,
+        "blocked_unverified_evidence": unverified,
+        "validation_failures": failures,
     }
     return items, summary
 
