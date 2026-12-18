@@ -9,6 +9,82 @@ from core.path_safety import resolve_project_directory, resolve_project_path
 from core.project_manager import get_project, validate_project_id
 
 
+# ---------- G18: Legacy content model compatibility adapter ----------
+#
+# The B7-3B AI User Guide generator stores a flat content model
+# (guide_content, pages_referenced, ai_available, etc.) which contains
+# keys not allowed by the canonical document content model. This adapter
+# converts the legacy model to the canonical schema at render time without
+# modifying the stored document, so existing APPROVED documents can be
+# exported to DOCX.
+_CANONICAL_CONTENT_KEYS = {
+    "schema_version", "document_type", "title", "metadata",
+    "page_settings", "sections",
+}
+
+_DEFAULT_PAGE_SETTINGS = {
+    "size": "A4",
+    "orientation": "portrait",
+    "margin_top_mm": 20,
+    "margin_bottom_mm": 20,
+    "margin_left_mm": 20,
+    "margin_right_mm": 20,
+}
+
+_LEGACY_METADATA_KEYS = (
+    "ai_available", "ai_requires_review", "ai_confidence",
+    "ai_source", "ai_model", "guide_type", "pages_referenced",
+    "elements_referenced", "discarded_pages_referenced",
+    "discarded_elements_referenced", "source_pages", "source_report",
+    "guide_content",
+)
+
+
+def _legacy_to_canonical(content, document_title):
+    """Convert legacy B7-3B flat content model to canonical content model.
+
+    Preserves all legacy information in ``metadata`` while producing a
+    schema-valid canonical content model. Does not modify the stored
+    document.
+    """
+    if not isinstance(content, dict):
+        raise ValueError("Content harus berupa object/dictionary.")
+
+    # Preserve all legacy AI/source fields in metadata so no information
+    # is lost when rendering to DOCX.
+    metadata = {}
+    for key in _LEGACY_METADATA_KEYS:
+        if key in content:
+            metadata[key] = content[key]
+
+    # Reuse existing canonical sections if present; otherwise build a single
+    # section from guide_content so the document is not empty.
+    sections = content.get("sections")
+    if not isinstance(sections, list) or not sections:
+        guide_content = content.get("guide_content", "") or ""
+        if guide_content:
+            sections = [{
+                "id": "section-1",
+                "title": "Isi Panduan",
+                "blocks": [{"type": "paragraph", "text": guide_content}],
+            }]
+        else:
+            sections = [{
+                "id": "section-1",
+                "title": "Isi Panduan",
+                "blocks": [{"type": "paragraph", "text": "Konten panduan tidak tersedia."}],
+            }]
+
+    return {
+        "schema_version": 1,
+        "document_type": content.get("document_type", "User_Guide_Web"),
+        "title": document_title,
+        "metadata": metadata,
+        "page_settings": dict(_DEFAULT_PAGE_SETTINGS),
+        "sections": sections,
+    }
+
+
 def _verified_image(project_id, evidence_id, records, client_id=None):
     record = next((item for item in records if item.get("evidence_id") == evidence_id), None)
     if record is None or not verify_evidence(project_id, evidence_id, client_id=client_id):
@@ -106,7 +182,14 @@ def render_approved_docx(project_id, document_id, client_id=None):
     manifest, version = record["manifest"], record["version"]
     if version.get("status") != "APPROVED":
         raise ValueError("DOCX final hanya dapat dibuat dari versi APPROVED.")
-    content = validate_document_content(version.get("content"))
+    document_title = (
+        manifest.get("title")
+        or (version.get("content") or {}).get("title")
+        or "Untitled"
+    )
+    content = validate_document_content(
+        _legacy_to_canonical(version.get("content"), document_title)
+    )
     project = get_project(project_id, client_id=client_id)
     projects_dir = get_projects_dir(client_id)
     project_root = resolve_project_directory(projects_dir, project_id)

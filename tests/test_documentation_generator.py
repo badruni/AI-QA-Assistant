@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 from modules import documentation_generator as generator
 from core import project_manager, document_manager, evidence_manager
+from core.document_manager import approve_document, acknowledge_unverified
+from core.docx_renderer import render_approved_docx
 
 
 class DocumentationGeneratorTests(unittest.TestCase):
@@ -44,6 +46,107 @@ class DocumentationGeneratorTests(unittest.TestCase):
     def test_web_guide_requires_generic_uat_source(self):
         with self.assertRaisesRegex(ValueError, "BLOCKED"):
             generator.generate_document_draft(self.project_id, "User_Guide_Web")
+
+    def test_web_guide_draft_from_discovery_data(self):
+        """User Guide Web by Engine generates draft from actual discovery data."""
+        self.write_report("generic_uat", {
+            "status": "Needs Review",
+            "pages": [
+                {
+                    "page_url": "https://example.test/home",
+                    "title": "Home",
+                    "http_status": 200,
+                    "page_type": "page_load",
+                    "component_summary": {"buttons": 2, "links": 3},
+                    "internal_links": ["https://example.test/about"],
+                },
+                {
+                    "page_url": "https://example.test/about",
+                    "title": "About",
+                    "http_status": 200,
+                    "page_type": "page_load",
+                    "component_summary": {"buttons": 1},
+                    "internal_links": [],
+                },
+            ],
+            "findings": [],
+        })
+        result = generator.generate_document_draft(self.project_id, "User_Guide_Web")
+        self.assertEqual(result["version"]["status"], "NEEDS_REVIEW")
+        content = result["version"]["content"]
+        serialized = json.dumps(content)
+        self.assertIn("Panduan Penggunaan Website", serialized)
+        self.assertIn("https://example.test/home", serialized)
+        self.assertIn("https://example.test/about", serialized)
+        self.assertIn("Home", serialized)
+        self.assertIn("About", serialized)
+        # Versioning: manifest should have current_version 1, single version
+        self.assertEqual(result["manifest"]["current_version"], 1)
+        self.assertEqual(len(result["manifest"]["versions"]), 1)
+        # SHA-256 integrity
+        self.assertIn("content_sha256", result["version"])
+        self.assertTrue(result["version"]["content_sha256"])
+        # Source summary references the discovery report
+        self.assertTrue(any("generic_uat" in f for f in result["version"]["source_summary"]["report_files"]))
+        # Unverified sections are documented (no auto-approval)
+        self.assertTrue(result["version"]["unverified_sections"])
+
+    def test_web_guide_full_e2e_approval_and_docx(self):
+        """User Guide Web by Engine: draft → acknowledge → approve → DOCX."""
+        self.write_report("generic_uat", {
+            "status": "Needs Review",
+            "pages": [
+                {
+                    "page_url": "https://example.test/home",
+                    "title": "Home",
+                    "http_status": 200,
+                    "page_type": "page_load",
+                    "component_summary": {"buttons": 2},
+                    "internal_links": [],
+                },
+            ],
+            "findings": [],
+        })
+        # 1. Generate draft (NEEDS_REVIEW)
+        draft = generator.generate_document_draft(self.project_id, "User_Guide_Web")
+        document_id = draft["manifest"]["document_id"]
+        self.assertEqual(draft["manifest"]["current_version"], 1)
+        self.assertEqual(draft["version"]["status"], "NEEDS_REVIEW")
+        self.assertTrue(draft["version"]["unverified_sections"])
+
+        # 2. Acknowledge unverified sections (reviewer sign-off)
+        acknowledged = acknowledge_unverified(
+            self.project_id, document_id, reviewer="Penilai UAT", note="Disetujui untuk render"
+        )
+        self.assertEqual(acknowledged["manifest"]["current_version"], 2)
+        self.assertEqual(acknowledged["version"]["status"], "NEEDS_REVIEW")
+        self.assertEqual(acknowledged["version"]["unverified_sections"], [])
+        self.assertEqual(len(acknowledged["manifest"]["versions"]), 2)
+
+        # 3. Approve document
+        approved = approve_document(self.project_id, document_id)
+        self.assertEqual(approved["manifest"]["current_version"], 2)
+        self.assertEqual(approved["version"]["status"], "APPROVED")
+        self.assertIsNotNone(approved["version"].get("approved_at"))
+
+        # 4. Render DOCX (only APPROVED versions may be rendered)
+        docx_path = render_approved_docx(self.project_id, document_id)
+        self.assertTrue(docx_path.exists())
+        self.assertEqual(docx_path.suffix, ".docx")
+
+        # 5. All versions remain intact (immutable)
+        final = document_manager.get_document(self.project_id, document_id)
+        self.assertEqual(final["manifest"]["current_version"], 2)
+        self.assertEqual(len(final["manifest"]["versions"]), 2)
+        versions = final["manifest"]["versions"]
+        self.assertEqual(versions[0]["version"], 1)
+        self.assertEqual(versions[0]["status"], "NEEDS_REVIEW")
+        self.assertEqual(versions[1]["version"], 2)
+        self.assertEqual(versions[1]["status"], "APPROVED")
+        # SHA-256 integrity on all versions
+        for v in versions:
+            self.assertIn("content_sha256", v)
+            self.assertTrue(v["content_sha256"])
 
     def test_cms_guide_is_blocked_without_cms_exploration(self):
         result = generator.generate_document_draft(self.project_id, "User_Guide_CMS")

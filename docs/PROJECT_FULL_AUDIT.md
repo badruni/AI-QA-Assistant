@@ -856,3 +856,404 @@ Untuk mencegah peningkatan status yang tidak beralasan, perbedaan level verifika
 | End-to-end verification | Verifikasi alur kerja menyeluruh dari awal hingga akhir | Output E2E aktual |
 
 Status **NOT VERIFIED** tidak boleh dinaikkan tanpa bukti aktual dari level verifikasi yang relevan.
+
+## 23. Audit Addendum — C4.3 Rollback Source Remediation (2026-12-17)
+
+| Field | Nilai |
+|---|---|
+| Tanggal addendum | 2026-12-17 |
+| Branch / HEAD saat audit | `master` / `7db3e0f1d17ebf47526424e3645aec225a7d64a9` (`VERIFIED`) |
+| Sifat audit | Read-only static addendum; tidak menjalankan tes atau aplikasi, tidak mengakses DataRoot, tidak melakukan mutasi Git |
+| Cakupan | `core/app_backup.py` (1020 baris), `tests/test_app_backup.py` (75 tes), `tests/test_rollback_runtime.py` (14 tes), `docs/APP_ROLLBACK_PROCEDURE.md` (486 baris), remediation report, prior safety review, pre-remediation backup, dan log eksekusi historis di `%TEMP%` |
+| Batasan penulisan | Hanya append Bagian 23 ini ke `docs/PROJECT_FULL_AUDIT.md`; tidak membuat laporan audit kedua dan tidak mengubah dokumen resmi/acceptance |
+| Status resmi | **Tidak diubah.** `V1-C4.3` tetap record historis `VERIFIED` berbasis 38 tes (26+12); status `ACTIVE` prosedur bukan bukti penerimaan resmi |
+
+**Label bukti:** `VERIFIED` = fakta yang langsung diperiksa pada sesi ini (source, dokumen, hash, isi artefak log); `REPORTED` = hasil/klaim eksekusi historis yang tidak dijalankan ulang; `INFERRED` = penalaran statis tanpa eksekusi; `UNKNOWN` = belum dapat ditetapkan.
+
+### 23.1 Rekonsiliasi Jumlah Tes (38 vs 89)
+
+| Suite | Pre-remediation (backup copy) | Saat ini | Delta | Catatan |
+|---|---:|---:|---:|---|
+| `tests/test_app_backup.py` | 26 `def test_` | 75 `def test_` | +49 | 24 nama lama dipertahankan; 1 dihapus (`test_backup_allows_inside_app_root`); 1 diganti nama (`test_rollback_missing_backup_file` menjadi `test_rollback_rejects_missing_backup_file`); 51 nama baru |
+| `tests/test_rollback_runtime.py` | 12 `def test_` | 14 `def test_` | +2 | 12 nama lama dipertahankan; 2 baru (`test_rollback_rejects_active_app_root_target`, `test_missing_dataroot_config_fails_closed`) |
+| **Total** | **38** | **89** | **+51** | |
+
+- Pre-remediation backup copy `C:\Users\rbz-01-pc\AI_QA_Assistant_Recovery_Backups\pre_remediation_20261217_100434\` diperiksa read-only; hash 4 file di dalamnya cocok dengan `BACKUP_MANIFEST.md`: `core/app_backup.py` `2E1F77AA3C41D0A81FF8EE38A12D0365F6A71A763A0F781EBC530F2CABC94ED5` (15379 B), `tests/test_app_backup.py` `E0CB2C6093DAD824111375061EABBD06D541C22E18B19F55A0C26D2316B1F133` (17639 B), `tests/test_rollback_runtime.py` `86869119798EF2EB027CFBAD5663884223EBA0F246EDF60081B72736A10B529C` (16866 B), `docs/APP_ROLLBACK_PROCEDURE.md` `45600E206611BC669F84FDFB710E4652D798F8A6136FDA1CB1EBD98D8CE1B4A8` (20340 B). State saat ini: `core/app_backup.py` `AA46E543001C5E2936E58D3BA29783994676D06D2DF2BBE6BB58605BAC91E26F` (36542 B, 1020 baris), `tests/test_app_backup.py` `96FB4E1C2BCB3E2082F664C2AC7A1788B42AAEC11EB6DA87D6AA21205080614E` (50056 B, 1183 baris, 75 tes), `tests/test_rollback_runtime.py` `128FE4B6908682826A0ED9B27D0198C74DAE0178DDECCCD7F63A67D7EFB85989` (19180 B, 410 baris, 14 tes), `docs/APP_ROLLBACK_PROCEDURE.md` `AE2147569EF74D5DFE4903DE3876E5092A73A4923A13297D8921747AD60AF5D2` (30623 B, 486 baris, 17 bagian, status ACTIVE). Ini memastikan 38 menggambarkan state pra-remediasi dan 89 menggambarkan state pasca-remediasi (`VERIFIED` statis).
+- Pemeriksaan konstruksi dinamis: **0** kemunculan `subTest`, `subtests`, `parameterized`, atau `pytest.mark.parametrize` pada file tes saat ini maupun salinan pra-remediasi. Pemecahan kelas saat ini: `AppBackupCreateTests` 21, `AppBackupVerifyTests` 19, `AppBackupRollbackTests` 28, `AppBackupListTests` 3, `AppBackupReparseTests` 4 (total 75); `AppRollbackRuntimeTests` 14. Jadi satu `def test_` = satu tes; tidak ada multiplier subtes/parameterisasi tersembunyi (`VERIFIED` statis).
+- Klaim discovery/import loader di remediation report (`75`/`14`) tidak dijalankan ulang; hasilnya konsisten dengan hitungan statis (`REPORTED`).
+- Log historis di `%TEMP%` yang diperiksa read-only:
+  | Artefak log | Isi yang diamati | Label |
+  |---|---|---|
+  | `c43_test_app_backup.log` (10321 B, mtime 2026-12-17 10:13:08) | 75 baris `... ok`, 0 skipped, 0 FAIL/ERROR; `Ran 75 tests in 5.679s`; `OK`; seluruh 75 nama cocok persis dengan method di source saat ini | isi artefak `VERIFIED`; hasil eksekusi `REPORTED` |
+  | `c43_test_rollback_runtime.log` (2050 B, mtime 2026-12-17 10:13:05) | 14 baris `... ok`, 0 skipped, 0 FAIL/ERROR; `Ran 14 tests in 2.260s`; `OK`; 14/14 nama cocok persis | isi artefak `VERIFIED`; hasil eksekusi `REPORTED` |
+  | `c43_isolation_run.log` (193 B, mtime 2026-12-17 10:13:43) | 89 titik; `Ran 89 tests in 6.557s`; `OK`; tanpa nama per-tes | isi artefak `VERIFIED`; hasil eksekusi `REPORTED` |
+- **Kesimpulan rekonsiliasi:** 75+14=89 dan 26+12=38 bukan kontradiksi; keduanya mengukur state source/tes berbeda. Acceptance resmi masih mengutip 38 PASS historis. **Tidak ada tes yang dijalankan pada addendum ini**; klaim PASS 89 tetap `REPORTED`.
+
+### 23.2 Verifikasi 14 Jaminan Keselamatan terhadap Source Saat Ini
+
+Fakta source di bawah adalah `VERIFIED` (inspeksi statis); perilaku runtime tanpa eksekusi adalah `INFERRED`; hasil lulus tes historis adalah `REPORTED`.
+
+| # | Jaminan | Bukti source saat ini | Bukti tes/dokumen | Penilaian |
+|---:|---|---|---|---|
+| 1 | Pemisahan APP_ROOT/DataRoot | `_resolve_data_root()` menolak DataRoot sama dengan atau di dalam APP_ROOT (`core/app_backup.py:191-223`); `_validate_backup_root()` menolak `backup_root` sama dengan atau di dalam APP_ROOT maupun DataRoot (`226-249`); `rollback()` menolak target sama dengan atau di dalam keduanya (`809-837`); tidak ada jalur tulis ke DataRoot | Tes create/rollback APP_ROOT/DataRoot (`test_backup_rejects_*dataroot*`, `test_rollback_rejects_dataroot_target`, `test_rollback_rejects_target_inside_app_root`, runtime `test_rollback_rejects_active_app_root_target`); prosedur Bagian 1-2, 5, 8 | `VERIFIED` statis; residual relasi ancestor DataRoot dicatat di 23.4 |
+| 2 | Validasi lokasi backup sebelum direktori dibuat | `create_backup()` memanggil `_validate_backup_root()` sebelum `backup_root.mkdir()` (`331-359`); folder backup baru dibuat setelah format ID dibuat dan divalidasi (`361-371`); kegagalan validasi tidak membuat direktori | Tes `test_backup_rejects_dataroot_destination_and_leaves_no_directory`, `test_backup_rejects_app_root_equal_destination`, `test_backup_rejects_dataroot_equal_destination`; prosedur 5 (baris 127-129) | `VERIFIED` statis; eksekusi tes `REPORTED` |
+| 3 | DataRoot fail-closed | `_resolve_data_root()` (`191-223`) mengubah error import/env/relative/missing/bukan-direktori/tidak dapat diakses menjadi `AppBackupSafetyError`; `create_backup()` gagal sebelum write; `rollback()` mengembalikan `stage="safety_check"` (`823-831`) | Tes missing/relative/inside-APP_ROOT/file/inaccessible/import-failure/permission; rollback missing/relative/import failure; runtime `test_missing_dataroot_config_fails_closed`; prosedur 2.2, 4.1, 10 | `VERIFIED` statis; eksekusi tes `REPORTED` |
+| 4 | Validasi schema/path manifest sebelum akses file | `verify_backup()` menolak manifest symlink/reparse, membaca JSON dengan penolak key duplikat (`531-559`), memvalidasi schema/tipe/path relatif aman/duplikat casefold/SHA/size (`417-487`, `561-572`), lalu containment (`490-505`, `574-583`), baru loop file melakukan recheck reparse/resolve/containment sebelum `is_file`, stat, dan hash (`588-623`) | Tes non-dict/files/entry, SHA/size invalid, duplicate key, casefold duplicate, absolute/drive/UNC/traversal, no-outside-read (`test_verify_rejects_parent_traversal_before_outside_read`, dry-run traversal); prosedur 6 | `VERIFIED` statis; pembacaan manifest itu sendiri dan resolve path tetap diperlukan; metadata non-safety tidak divalidasi (23.4 RA-05) |
+| 5 | Verifikasi SHA-256 | `create_backup()` menulis `sha256` + `size` per file (`378-386`); `verify_backup()` streaming hash + banding lowercase dan ukuran opsional (`606-622`); `_restore_file_atomic()` memverifikasi hash temporary file sebelum `os.replace()` (`722-728`) | Tes `test_backup_sha256_matches_actual_file`, `test_verify_checksum_mismatch`, `test_restore_checksum_mismatch_preserves_original_and_cleans_temp`, runtime `test_backup_sha256_matches_manifest` dan `test_rollback_sha256_matches_manifest` | `VERIFIED` statis; eksekusi tes `REPORTED`; residual timing copy/hash di 23.4 RA-03 |
+| 6 | Penanganan symlink/Windows reparse | `_is_reparse_or_symlink()` cek symlink + `FILE_ATTRIBUTE_REPARSE_POINT` via `lstat` fail-closed (`133-157`); `_path_has_reparse_component()` (`160-171`); koleksi backup skip sebelum descent (`271-326`); verifikasi menolak manifest/file reparse (`531-538`, `590-602`); restore preflight/recheck menolak source/dest reparse (`669-687`, `954-958`); pre-backup cek reparse (`878-882`) | `AppBackupReparseTests` 4 tes + `test_rollback_rejects_destination_reparse_before_prebackup_write`; log 0 skipped (host mendukung, `REPORTED`); prosedur 1, 4.2, 12 | `VERIFIED` statis; eksekusi host `REPORTED`; residual TOCTOU 23.4 RA-03 |
+| 7 | Containment target restore | Target root harus tidak sama dengan/di dalam APP_ROOT/DataRoot dan bukan file (`809-837`); preflight seluruh source/destination di-resolve dan dipastikan contained (`662-705`, `849-857`); dest direktori existing ditolak (`688-692`); recheck per file (`954`) | Tes target APP_ROOT/DataRoot, traversal, destination directory/reparse, `test_rollback_dry_run_traversal_rejected_without_outside_read`; runtime traversal | `VERIFIED` statis |
+| 8 | Pre-rollback backup | Non-dry-run membuat `.pre-rollback-{backup_id}` langsung di bawah target setelah validasi; menolak existing/reparse; menyalin current included app files dengan containment; kegagalan mengembalikan `stage="pre_backup"`, membersihkan partial, dan melaporkan cleanup error jika tersisa (`859-945`) | Tes `test_rollback_creates_pre_backup`, `test_pre_backup_creation_failure_structured`, `test_pre_backup_copy_failure_structured_and_cleaned`, `test_pre_backup_existing_folder_rejected`; runtime `test_pre_rollback_backup_created`; prosedur 4.2, 8, 9, 13 | `VERIFIED` statis; catatan cakupan include/crafted manifest di 23.4 RA-01 |
+| 9 | Penggantian atomik per file | `_restore_file_atomic()` membuat temp unik di direktori tujuan (`mkstemp`), copy, `flush`/`fsync`, verifikasi SHA-256 temp, lalu `os.replace()` (`708-740`); kegagalan sebelum replace mempertahankan file tujuan asli | Tes `test_rollback_restores_files`, `test_restore_uses_atomic_replace`, copy/checksum/replace exception preserve original; runtime `test_rollback_restores_files`; prosedur 1, 4.2, 8, 12 | `VERIFIED` statis; hanya per file, bukan seluruh operasi |
+| 10 | Perilaku fail-fast | Loop restore berhenti pada kegagalan path/per-file pertama, file berikutnya tidak dicoba, `restored_files` sebelumnya dipertahankan, hasil terstruktur `stage="restore"` (`947-980`); kegagalan preflight terjadi sebelum pre-backup/write | Tes `test_restore_fail_fast_stops_after_first_failure`, `test_restore_structured_failure_result_shape`; prosedur 1, 4.2, 8, 10 | `VERIFIED` statis |
+| 11 | Pembersihan temporary file | `finally` menutup fd dan `unlink(missing_ok=True)` temp (`730-740`); cleanup pre-backup via `rmtree` + error reporting (`923-945`) | Tes `test_restore_copy_exception_preserves_original_and_cleans_temp`, checksum/replace exception cleanup; prosedur 8, 12 | `VERIFIED` statis; best-effort `except OSError: pass`, forced kill dapat menyisakan temp (didokumentasikan); residual 23.4 RA-02 |
+| 12 | Dry-run | `dry_run` melewati pre-backup (`861`) dan loop hanya menambahkan `restored_files` tanpa menulis (`960-962`), sementara pemeriksaan target/manifest/preflight tetap berjalan; tidak ada mkdir/copy/replace ke target | Tes `test_rollback_dry_run_does_not_modify`, `test_rollback_dry_run_traversal_rejected_without_outside_read`, runtime `test_dry_run_does_not_modify`; prosedur 7, 8 | `VERIFIED` statis |
+| 13 | Preservasi file non-manifest | Restore hanya mengiterasi `manifest["files"]`; tidak ada scan/delete file lain di target (`947-989`); pre-backup menyalin tanpa menghapus | Tes runtime `test_non_manifest_file_untouched`, unit restore tests; prosedur 1, 4.2, 14 | `VERIFIED` statis; caveat crafted manifest di 23.4 RA-01 |
+| 14 | Batasan eksplisit (tanpa DataRoot backup, tanpa downgrade, tanpa atomicity seluruh operasi) | Source hanya menulis ke `backup_root`/`target_root` tervalidasi; `_get_git_revision()` hanya mencatat revisi (`100-114`); restore hanya `os.replace()` per file (`708-740`) | Prosedur Bagian 12 (`298-311`) menyatakan tidak ada DataRoot backup/restore, tidak ada downgrade, atomicity per file saja/bukan seluruh operasi, symlink test bergantung host, forced stop dapat menyisakan temp; Bagian 13 memulihkan via pre-rollback | `VERIFIED` keselarasan dokumen-source; status ACTIVE prosedur bukan bukti acceptance resmi |
+
+### 23.3 Penilaian Terpisah
+
+| Aspek penilaian | Kesimpulan | Label |
+|---|---|---|
+| Kelengkapan implementasi source | Keempat belas jaminan ditemukan pada source saat ini; F-01-F-12 yang diotorisasi telah ditangani dalam `core/app_backup.py`, tes, dan prosedur; tidak ditemukan gap implementasi blocking dalam scope ini. F-13/F-14 tetap di luar scope dan tidak diuji ulang | `VERIFIED` statis (`INFERRED` runtime) |
+| Properti keamanan | Urutan fail-closed sebelum write, validasi manifest/path sebelum hashing, containment restore, pre-rollback backup, atomic per-file, fail-fast, dan no non-manifest deletion terimplementasi. Residual risk RA-01-RA-06 (23.4) membatasi klaim keamanan agar tidak berlebihan | `VERIFIED` statis; runtime `REPORTED`/`INFERRED` |
+| Cakupan tes | 75+14 tes statis tanpa subtest/parameterization, mencakup seluruh area jaminan; log historis 89 OK 0 skip (`REPORTED`). Tidak dijalankan ulang di addendum; bukan bukti ekshaustif untuk semua OS/lock/TOCTOU | Cakupan statis `VERIFIED`; eksekusi `REPORTED` |
+| Bukti eksekusi historis | 38 PASS pra-remediasi tercatat di acceptance; 89 PASS pasca-remediasi dilaporkan remediation report + log `%TEMP%` (nama/jumlah cocok). Log tidak diautentikasi ulang dan tes tidak dijalankan ulang | `REPORTED` |
+| Akurasi dokumentasi | Prosedur ACTIVE (17 bagian) selaras dengan source: 75/14 tes, lokasi backup di luar APP_ROOT/DataRoot, DataRoot fail-closed, urutan validasi manifest, atomic per-file, fail-fast, batasan eksplisit. Catatan presisi: frasa "full schema" di remediation report lebih luas dari validasi metadata aktual (RA-05); prior safety review tetap dokumen state pra-remediasi; acceptance tetap 38 | `VERIFIED` statis dengan catatan minor (`INFERRED`) |
+| Status penerimaan resmi V1-C4.3 | Record resmi di `docs/V1_RELEASE_ACCEPTANCE_CRITERIA.md:101` tetap `VERIFIED` berdasarkan bukti historis 38 PASS; baseline B8 (baris 126/223) konsisten dengan record historis tersebut. Dokumen resmi tidak diubah. Status `ACTIVE` prosedur, source remediasi, dan 89 tes baru **tidak** otomatis mengubah status resmi; rekonsiliasi/otorisasi adalah keputusan Project Delivery Lead (`UNKNOWN`/pending). Status V1 lain tidak dibuka kembali: V1-C1.1A PARTIAL, V1-C3.4 NOT VERIFIED/BLOCKED, V1 NOT READY tetap sebagaimana tercatat | Isi dokumen `VERIFIED`; perubahan status tidak dilakukan |
+
+### 23.4 Risiko Kualitas dan Keamanan Tersisa
+
+- **RA-01 - Manifest path allowlist/trust boundary (`INFERRED`):** `_validate_manifest_relative_path()` memvalidasi sintaks path relatif dan containment, tetapi tidak membatasi path manifest ke kebijakan include/exclude `create_backup()` (`INCLUDE_NAMES`/`INCLUDE_DIRS`/`INCLUDE_EXTENSIONS`/`EXCLUDE_NAMES`, `core/app_backup.py:50-62`). Manifest valid yang dibuat manual/di luar `create_backup()` dapat memuat path contained yang sebenarnya excluded (misalnya `logs/...`) atau path `.pre-rollback-<backup_id>/...`. Pre-rollback `_collect_app_files()` juga melewati path excluded, sehingga target path excluded yang ditimpa oleh manifest crafted tidak tercakup pre-rollback. Alur normal `create_backup() -> verify_backup() -> rollback()` tidak terdampak, tetapi trust boundary manifest perlu didokumentasikan atau path manifest dibatasi ke kebijakan aplikasi.
+- **RA-02 - Cleanup best-effort dan efek samping direktori (`VERIFIED` statis):** `unlink()` temp di `finally` menelan `OSError` (`except OSError: pass`), sehingga sisa temp akibat kegagalan cleanup tidak dilaporkan dalam `errors`; `dest.parent.mkdir(parents=True, exist_ok=True)` (`710`) dapat meninggalkan direktori kosong bila restore gagal; `create_backup()` juga memakai `shutil.rmtree(backup_dir, ignore_errors=True)` saat cleanup (`402`). Forced termination menyisakan temp file (sudah didokumentasikan). Jika jaminan cleanup lebih ketat dibutuhkan, laporkan cleanup error atau audit artefak sisa.
+- **RA-03 - TOCTOU/perubahan bersamaan (`INFERRED`):** validasi/recheck path dan operasi file terdiri dari beberapa syscall terpisah; penukaran symlink/reparse atau perubahan file secara bersamaan antara pengecekan dan `open`/`mkdir`/`os.replace()` tidak sepenuhnya dapat dicegah oleh kode ini. Saat backup, `shutil.copy2()` dan `_sha256_file()` membaca source pada waktu berbeda (`382-385`); perubahan source bersamaan dapat menghasilkan backup tidak konsisten yang kemudian ditolak `verify_backup()`. Asumsi lingkungan single-writer/non-adversarial perlu dicatat.
+- **RA-04 - Platform/ACL/relasi DataRoot (`VERIFIED`/`INFERRED`):** Tes reparse Windows berjalan 0 skipped pada host ini (`REPORTED`), tetapi skenario read-only/locked/antivirus/ACL memakai simulasi dan tidak ekshaustif; semantik `os.access` dapat berbeda antar platform/ACL. `_resolve_data_root()` menolak DataRoot sama dengan atau di dalam APP_ROOT, tetapi tidak secara eksplisit menolak DataRoot sebagai ancestor APP_ROOT; `app_backup.py` tetap menolak semua jalur tulis di dalam DataRoot. Bukan blocker bukti C4.3 saat ini; catatan hardening.
+- **RA-05 - Presisi dokumentasi (`VERIFIED` statis):** frasa "Full schema/type/JSON validation" pada remediation report lebih luas daripada validasi aktual: `_validate_manifest_structure()` (`446-487`) memvalidasi `backup_id`, dictionary `files`, path relatif, duplikat casefold, `sha256`, dan `size`, tetapi tidak memvalidasi atau membandingkan `timestamp`, `app_root`, `git_revision`, maupun `file_count` terhadap jumlah file. Prosedur Bagian 6 (baris 145-151) memang menyebut pemeriksaan aktual dan tetap akurat; perbaikan kata pada laporan berikutnya disarankan.
+- **RA-06 - Gap bukti acceptance resmi vs remediasi (`VERIFIED` isi dokumen):** acceptance resmi (baris 101) dan baseline B8 (baris 126/223) masih mengutip bukti historis 38 PASS; laporan remediasi 89 PASS dan addendum ini tidak tercantum di dokumen resmi tersebut karena keputusan owner. Pembaca berikutnya tidak boleh menganggap wording 38 PASS resmi sebagai bukti 89 tes pasca-remediasi, dan tidak boleh menganggap prosedur ACTIVE atau log lokal sebagai perubahan status resmi. Rekonsiliasi acceptance menunggu keputusan Project Delivery Lead (`UNKNOWN`).
+- **Risiko di luar scope yang tetap terbuka:** F-13/F-14 (`modules/ai_workflow.py`, recovery dependency/staging decision) tetap terbuka sebagaimana dicatat sebelumnya dan tidak diuji/diubah di addendum ini. Sembilan file tracked modified adjacent, 14 stray root duplicates, `backups/`, OFFICE-10, D-2, konfigurasi, DataRoot produksi, dan backup eksternal tidak disentuh.
+
+### 23.5 Batasan Audit, Bukti, dan Status Akhir Addendum
+
+- **Restriksi yang dipatuhi (`VERIFIED`):** tidak ada tes yang dijalankan; tidak ada aplikasi yang dijalankan; DataRoot tidak diakses; tidak ada mutasi Git (tanpa `add`, `commit`, `push`, `reset`, `clean`, `restore`, atau `stash`); perintah inspeksi repository yang digunakan bersifat read-only (`Get-Content`, `Get-FileHash`, `git status/rev-parse/ls-files/check-ignore/log`). Satu-satunya perubahan file permanen adalah append Bagian 23 ke `docs/PROJECT_FULL_AUDIT.md`; file draft sementara di `%TEMP%` dihapus setelah append; tidak ada laporan audit kedua yang dibuat.
+- **Keutuhan file lain (`VERIFIED`):** `core/app_backup.py`, `tests/test_app_backup.py`, `tests/test_rollback_runtime.py`, `docs/APP_ROLLBACK_PROCEDURE.md`, prior safety review, remediation report, `modules/ai_workflow.py`, `core/data_paths.py`, `core/path_safety.py`, `docs/V1_RELEASE_ACCEPTANCE_CRITERIA.md`, `docs/AI_QA_ASSISTANT_PROJECT_CONTROL_BASELINE.md`, dan `docs/OPENCODE_WORKING_PROTOCOL.md` tidak berubah hash-nya sebelum/sesudah append; backup eksternal dan pre-remediation backup tidak diubah (pre-remediation copy dibaca read-only dan hash-nya cocok dengan manifest-nya).
+- **Kesimpulan akhir addendum:**
+  - Implementasi source untuk scope C4.3 yang diotorisasi lengkap terhadap 14 jaminan yang diperiksa (`VERIFIED` statis); tidak ada gap blocking yang ditemukan.
+  - Properti keamanan utama terpasang, dengan residual risk RA-01-RA-06 yang perlu diketahui; khususnya trust boundary manifest dan TOCTOU/cleanup.
+  - Cakupan tes saat ini 75+14=89 tanpa subtest/parameterisasi; 38 pra-remediasi (26+12) terekonsiliasi sebagai state lama. Bukti eksekusi 89 PASS 0 skip hanya `REPORTED` dari remediation report dan log `%TEMP%`; tidak ada eksekusi tes dalam addendum ini.
+  - Dokumentasi prosedur selaras dengan implementasi saat ini dengan catatan presisi minor; status `ACTIVE` prosedur bukan bukti penerimaan resmi.
+  - Status resmi `V1-C4.3` tetap record historis `VERIFIED` berbasis 38 PASS dan tidak diubah; pekerjaan remediasi baru dibedakan dari acceptance resmi, dan rekonsiliasi status selanjutnya adalah kewenangan Project Delivery Lead.
+
+## 24. Audit Kelengkapan Proyek Penuh dan Rencana Penyelesaian V1
+
+| Field | Nilai |
+|---|---|
+| Tanggal audit | 17 Desember 2026 |
+| Sifat audit | Read-only, berbasis bukti statis dan rekonsiliasi laporan historis |
+| Target perubahan | Hanya append Bagian 24 ke `docs/PROJECT_FULL_AUDIT.md`; tidak ada source, test, config, dokumen lain, DataRoot, atau backup yang diubah |
+| Repository | `C:\Users\rbz-01-pc\Projects\AI-QA-Assistant` |
+| Branch / HEAD | `master` / `7db3e0f1d17ebf47526424e3645aec225a7d64a9`; HEAD sama dengan `origin/master` pada saat inspeksi Git lokal |
+| Kondisi working tree | 10 tracked modified (termasuk file audit ini), 244 untracked, 0 staged; perubahan lokal belum di-commit, belum tersinkron ke remote, dan belum diterima sebagai perubahan resmi |
+| Protokol | `docs/OPENCODE_WORKING_PROTOCOL.md` v1.1; label bukti: `VERIFIED`, `REPORTED`, `INFERRED`, `UNKNOWN`, `BLOCKED` |
+| Kepatuhan eksekusi | Tidak ada aplikasi, tes, browser, regression, instalasi dependency, akses DataRoot produksi, atau mutasi Git yang dijalankan dalam audit ini |
+
+### 24.1 Ringkasan Eksekutif
+
+**Status audit: SELESAI (read-only).** Audit menemukan bahwa repository memiliki banyak implementasi nyata dan bukti historis yang substantif, tetapi **V1 tetap NOT READY dan seluruh kriteria wajib belum terpenuhi dengan bukti aktual yang konsisten**. Penilaian ini mempertahankan keputusan historis resmi: `V1-C2.6` tetap `VERIFIED` berdasarkan bukti B7-5E; `V1-C4.4` tetap `VERIFIED` untuk eksekusi dan pencatatan sementara kualitas regression tetap `NOT CLEAN`; `V1-C3.4` tetap `NOT VERIFIED`/`BLOCKED`; dan `V1-C1.1A` tetap `PARTIAL` sampai alur produksi benar-benar memakai Evidence Validation Gate.
+
+Blocker kritis yang ditemukan:
+
+1. **P0 — Evidence Validation Gate belum terpasang di alur produksi (`V1-C1.1` / `V1-C1.1A`).** Gate tersedia di `modules/ai_integration.py:36-138`, tetapi manager-nya (`modules/ai_integration.py:224`) tidak memiliki caller produksi; alur produksi `modules/ai_workflow.py` justru memanggil explainer langsung tanpa evidence map (`modules/ai_workflow.py:317-323`). Selain itu terdapat cacat statis AI-on: variabel `failures` tak terdefinisi (`modules/ai_workflow.py:363`) dan summary placeholder (`modules/ai_workflow.py:378`). Karena itu jaminan “tidak ada hasil AI tanpa bukti” belum terbukti untuk jalur produksi. Status resmi `V1-C1.1` tetap `NOT VERIFIED`; remediasi `V1-C1.1A` tetap `PARTIAL`.
+2. **P0 — Tidak ada pengujian website klien nyata (`V1-C3.4` / `BL-13`).** Tidak ada target klien berizin; tidak boleh melewati CAPTCHA, Cloudflare, WAF, atau kontrol keamanan lain. `V1-C3.4` tetap `NOT VERIFIED`/`BLOCKED`, sehingga V1 tidak dapat dinyatakan siap rilis tanpa target berizin atau keputusan lingkup resmi dari pemilik produk.
+3. **P0 — Baseline B4/B8 belum bersih dan belum terkini.** Laporan B4 menyatakan `NO-GO` karena akar penyebab `FileExistsError` B0 belum terbukti (`docs/AI_QA_ASSISTANT_CHECKPOINT_V1_REMAINING_ACCEPTANCE_AUDIT_20261216.md`; rekonsiliasi B4-B8), sedangkan baseline resmi mencatat B4 `VERIFIED WITH LIMITATION` (`docs/AI_QA_ASSISTANT_PROJECT_CONTROL_BASELINE.md:122`). Owner decision 17 Dec 2026: B4 `ACCEPTED WITH DOCUMENTED LIMITATIONS` — D-3/D-4 test isolation remediation VERIFIED; historical B0 `VIEWER16C` exact root cause remains `UNKNOWN` (no traceback/log available; user DataRoot not accessed). Full regression B8 historis adalah 977 tes: 972 PASS, 1 FAIL, 2 ERROR, 2 SKIP, exit code 1, dan bukan hasil untuk HEAD/working tree saat ini. Regression kualitas `NOT CLEAN`; pengulangan pada tree saat ini belum ada.
+4. **P1 — Remediasi C4.3 belum direkonsiliasi secara resmi.** `V1-C4.3` resmi tetap `VERIFIED` berdasarkan 38 test historis (26+12), sementara laporan remediasi 17 Desember 2026 melaporkan 89 test (75+14) PASS, 0 skip, exit 0 atas file yang saat itu belum di-commit. Bukti tersebut penting, tetapi belum menjadi penerimaan resmi; residual risk RA-01–RA-06 tetap ada. Official acceptance dan baseline tidak boleh diubah oleh audit ini.
+5. **P1 — Dokumentasi resmi saling bertentangan dan basi.** Acceptance criteria, baseline, roadmap, backlog, dan checkpoint memuat HEAD, jumlah tes, status BL-03/BL-11, dan status B4 yang berbeda-beda (lihat 24.8). Ini bukan sekadar kosmetik: angka dan status yang salah dapat menghasilkan keputusan rilis yang salah.
+
+Temuan non-blocking namun penting: repository dipenuhi salinan duplikat/stale di root, berkas `*_backup.py` untracked, direktori `backups/` berisi 1.820 file, `browser_profile/`/`browser_profile_protected/`, `test-results/`, dan artefak lain. Ini meningkatkan risiko salah edit, salah import, dan kebocoran data bila dibersihkan tanpa prosedur. Housekeeping harus menunggu persetujuan dan tidak boleh dilakukan sebagai bagian audit read-only ini.
+
+**Rekomendasi checkpoint berikutnya:** mulai dari penutupan bukti **B4** (root cause `FileExistsError` + isolasi test) lalu **B8** (regression penuh atas tree terkini dan rekonsiliasi angka), kemudian **V1-C1.1/V1-C1.1A** (wiring gate di produksi dan perbaikan cacat AI-on), lalu **V1-C3.4** setelah target berizin tersedia. Urutan ini sejalan dengan rekomendasi laporan `V1-REMAINING` 16 Desember 2026 dan tidak mengubah status resmi secara otomatis.
+
+### 24.2 Tujuan, Ruang Lingkup, Metode, dan Batas
+
+Tujuan audit ini adalah menilai kelengkapan proyek V1 secara menyeluruh, memisahkan implementasi source dari integrasi produksi dan bukti eksekusi, mengidentifikasi blocker serta ketergantungan, dan menyusun rencana penyelesaian yang dapat diverifikasi tanpa membuat ID roadmap/backlog baru.
+
+Metode yang digunakan:
+
+- Inspeksi statis source, import, call site, dan guard keamanan pada area inti: data paths, path safety, client registry, request safety, Playwright guard, sanitization/logger, evidence/document manager, provider AI, backup/rollback, scanner, workflow, dan menu `agent.py`.
+- Inventarisasi file repository di luar `.git`, virtual environment, cache, dan `node_modules`, termasuk klasifikasi ekstensi dan deteksi duplikat berdasarkan perbandingan ukuran/hash atau pembacaan statis yang tersedia.
+- Penelusuran definisi test (`def test_`) untuk mengetahui cakupan kandidat, bukan untuk menyatakan lulus.
+- Rekonsiliasi dokumen resmi dan checkpoint: acceptance criteria, baseline, roadmap, backlog, laporan `V1-REMAINING`, rekonsiliasi B4-B8, hardening C1.1A, B7-5E, B8, dan remediasi C4.3.
+- Pemeriksaan Git read-only untuk HEAD, upstream, status porcelain, dan staged count.
+
+Cakupan kuantitatif:
+
+- Inventaris penuh: **3.062 file** (di luar `.git`, `.venv*`, cache, dan `node_modules`), dengan konsentrasi besar pada `backups/` (1.820), `docs/` (544), `browser_profile/` (188), `browser_profile_protected/` (182), `tests/` (95 file total; 88 file `test_*.py`), dan `test-results/` (42).
+- Source runtime: `core/` berisi 33 `.py` (5 di antaranya `*_backup.py`), `modules/` berisi 12 `.py`, ditambah `agent.py`, 2 `.py` di `tools/`, dan 4 `.py` di `local_test_site/`.
+- Test: 88 file `test_*.py` dengan **1.227 definisi statis `def test_`**. Angka ini bukan jumlah collected test aktual dan tidak boleh disamakan dengan 977 atau 980.
+- Inspeksi langsung audit ini mencakup **35 berkas kunci** (21 source/runtime kunci dan 14 dokumen resmi/checkpoint) di atas inventaris penuh dan pemindaian statis test. Tidak semua 3.062 file dibaca isinya.
+
+Batasan:
+
+- Tidak ada eksekusi test, aplikasi, server, browser, Playwright, atau Ollama. Semua hasil eksekusi yang disebut adalah **`REPORTED`** dari laporan historis, bukan hasil yang diverifikasi ulang dalam audit ini.
+- Tidak ada akses ke DataRoot produksi/pengguna, backup eksternal, atau data klien nyata.
+- Pemeriksaan symlink/junction nyata pada host Windows terbatas; `BL-14` tetap `BLOCKED` karena host kantor melaporkan `WinError 1314`.
+- Tidak ada perubahan source, test, konfigurasi, atau dokumen resmi lain. Append Bagian 24 ini adalah satu-satunya perubahan file oleh audit.
+
+### 24.3 Inventaris, Arsitektur, dan Peta Ketergantungan
+
+Komposisi utama repository:
+
+| Area | Jumlah / kondisi | Relevansi audit |
+|---|---|---|
+| `core/` | 33 `.py`, termasuk 5 `*_backup.py` | Modul inti path, keamanan, evidence, dokumen, provider, backup |
+| `modules/` | 12 `.py` | Scanner, workflow, dokumentasi, AI, enhancer |
+| `tests/` | 88 file `test_*.py`, 1.227 definisi statis | Kandidat bukti perilaku; belum dijalankan dalam audit |
+| `backups/` | 1.820 file | Artefak backup historis; tidak diverifikasi isinya dalam audit |
+| `browser_profile/`, `browser_profile_protected/` | 188 dan 182 file | Profil browser; risiko data tersimpan dan housekeeping |
+| `docs/` | 544 file | Dokumen resmi, checkpoint, audit, prosedur |
+| `app-20261214T101658347891/`, `test-results/` | 53 dan 42 file | Artefak uji/run; harus dikelola, bukan dihapus tanpa izin |
+| Root `.py` | Duplikat/salinan stale beberapa modul dan test | Risiko import ambigu dan kebingungan pemeliharaan |
+
+Alur data utama yang terlihat secara statis:
+
+1. `agent.py` memuat klien aktif dan konteks proyek, lalu memanggil workflow/scanner. `agent.py` juga mengimpor `save_inspection_report`, `verify_evidence`, `core.app_backup`, `modules.frontend_scanner`, `modules.qa_workflow`, `modules.documentation_generator`, dan `core.ai_provider` (`agent.py:50-103`, `agent.py:1473-1482`).
+2. `modules/qa_workflow.py` mengimpor `core.evidence_manager`, `core.authorization_manager`, `core.request_safety`, `modules.frontend_scanner`, `modules.website_discovery`, `modules.generic_uat_inspection`, `modules.authentication_discovery`, serta `core.findings`/`core.finding_classifier` (`modules/qa_workflow.py:3-23`). Ini menunjukkan integrasi workflow inti, tetapi tidak membuktikan seluruh jalur AI atau seluruh jalur menu telah teruji dalam audit.
+3. `modules/frontend_scanner.py` memakai `core.request_safety`, `core.playwright_request_guard`, `core.security`, `core.evidence_manager`, `core.screenshot_evidence`, dan `core.data_paths` (`modules/frontend_scanner.py:17-35`). Scanner menjadi titik integrasi antara Playwright, kontrol request, screenshot, dan evidence.
+4. `modules/documentation_generator.py` memakai `core.document_manager`, `core.document_content_model`, dan `core.evidence_manager` (`modules/documentation_generator.py:5-15`); `modules/ai_user_guide_generator.py` memakai document manager, evidence manager, security, provider AI, dan helper dokumentasi (`modules/ai_user_guide_generator.py:22-28`).
+5. Jalur AI terbagi dua:
+   - Jalur produksi `agent.py` → `modules.ai_workflow.analyze_findings_for_report`/`analyze_and_save_findings` (`modules/ai_workflow.py:189-291`, `392-403`; `agent.py` sekitar 2205) yang memanggil explainer secara langsung pada mode AI-on (`modules/ai_workflow.py:316-323`) dan tidak memakai `AIIntegrationManager`.
+   - Jalur gate `modules/ai_integration.py` yang memanggil `core.evidence_manager.verify_evidence` di gate (`modules/ai_integration.py:36-138`) dan memuat provider AI, tetapi kelas `AIIntegrationManager` (`modules/ai_integration.py:224`) tidak memiliki caller produksi.
+6. Jalur backup/rollback: `agent.py:103` mengimpor `create_backup`, `verify_backup`, `rollback`, `list_backups` dari `core.app_backup`; implementasi `core/app_backup.py` memakai hashing, manifest, `tempfile`, `subprocess`, dan guard `core.data_paths.get_data_root` (`core/app_backup.py:33-43, 194`).
+
+Kesimpulan arsitektur: kontrol keamanan inti **terimplementasi dan terhubung di banyak titik**, tetapi integrasi AI produksi dan bukti regression saat ini belum membentuk rantai end-to-end yang dapat disebut `VERIFIED` tanpa eksekusi ulang. Keberadaan file dan import bukan bukti end-to-end.
+
+### 24.4 Modul Duplikat, Orphan, dan Konflik Implementasi
+
+Temuan duplikat/orphan yang terverifikasi secara statis:
+
+- **Duplikat identik di root** untuk `ai_provider.py`, `ai_user_guide_generator.py`, `ai_workflow.py`, `document_manager.py`, `documentation_generator.py`, dan `docx_renderer.py` terhadap salinan di `core/`/`modules/`; sejumlah test root juga identik dengan test di `tests/`. Ini tidak menambah kemampuan, tetapi memperbesar permukaan salah import/edit.
+- **Salinan stale yang berbeda:** `app_backup.py` root (15.379 byte) berbeda dari `core/app_backup.py` (36.542 byte; SHA-256 `aa46e543...`), dan `test_app_backup.py` root (17.639 byte) serta `test_rollback_runtime.py` root (16.866 byte) berbeda dari versi di `tests/`. Root copy `app_backup.py` tidak boleh dianggap bukti remediasi C4.3.
+- **Backup-like untracked di `core/`:** `ai_provider_backup.py`, `ai_scenario_generator_backup.py`, `app_backup.py` (modul aktif), `findings_backup.py`, `test_run_manager_backup.py`. Beberapa berbeda dari versi utama, dan `test_run_manager_backup.py` berada di `core/` meskipun bernama test. Tidak ditemukan bukti bahwa semuanya dipakai produksi; ini kandidat housekeeping yang memerlukan persetujuan, bukan alasan menghapus sekarang.
+- **Orphan penting:** `AIIntegrationManager` tidak memiliki caller produksi; hanya dipakai test/library. Sebaliknya `modules/ai_workflow.py` dipanggil dari `agent.py`, tetapi melewati gate dan memiliki cacat statis AI-on (`failures` tak terdefinisi dan summary placeholder). Ini adalah konflik implementasi nyata antara ketersediaan komponen keamanan dan pemakaiannya.
+- **Dua jalur AI/user guide:** `create_user_guide_web_draft` dipanggil dari menu `agent.py` (sekitar 1571), sedangkan `analyze_findings_for_report` dipanggil dari menu analisis AI (`agent.py` sekitar 2205). Untuk finding analysis, jalur yang berjalan bukan jalur gate; untuk user guide, verifikasi evidence dan provider ada di modulnya, tetapi tetap perlu regression dan pengecekan konteks klien di produksi.
+- **Dokumentasi/artefak tidak sinkron:** 254 entri Git porcelain, 244 untracked, dan direktori backup/profile/test-results besar menunjukkan banyak artefak lokal. Jumlah ini belum tentu salah, tetapi tanpa kebijakan `.gitignore` dan bukti kepemilikan file, cleanup berisiko menghapus bukti atau pekerjaan pengguna.
+
+### 24.5 Matriks Status Area Fungsional
+
+Klasifikasi menggunakan label yang diminta: `IMPLEMENTED`, `INTEGRATED`, `TESTED`, `VERIFIED`, `PARTIAL`, `MISSING`, `BLOCKED`. `VERIFIED` di sini hanya dipakai untuk properti/area yang bukti historisnya sudah dinyatakan resmi, bukan berarti audit ini mengeksekusi ulang. Status runtime yang belum diulang tetap `REPORTED`.
+
+| Area fungsional | Klasifikasi | Bukti utama | Gap / batas |
+|---|---|---|---|
+| Validasi DataRoot dan path containment | `INTEGRATED` | `core/data_paths.py:74-99` mewajibkan `AI_QA_DATA_DIR` absolut di luar repo; `core/path_safety.py:11-65` memeriksa project id, traversal, symlink/junction | Tidak menolak DataRoot yang merupakan ancestor `APP_ROOT`; verifikasi symlink host nyata (`BL-14`) blocked |
+| Registry dan isolasi klien | `PARTIAL` | `core/client_registry.py:49-168` fail-closed/atomic; `agent.py` meneruskan `client_id` aktif; laporan 32 behavioral test PASS | Runtime produksi/default legacy `client_id=None` belum terbukti end-to-end; status resmi C3.1/Dokumen saling bertentangan |
+| Sanitization, logging, dan isolasi log | `INTEGRATED` | `core/security.py`; `core/logger.py:78-267`; test keamanan/logger historis `REPORTED` | Audit tidak menjalankan test; jaminan runtime dan seluruh jalur log bergantung regression saat ini |
+| Evidence registry dan integritas SHA-256 | `INTEGRATED` | `core/evidence_manager.py:125-195` atomic replace, hash, lock; verify evidence dipakai scanner/dokumen/AI gate | Bukti historis `REPORTED`; tidak ada verifikasi file evidence nyata dalam audit |
+| Document manager, versioning, DOCX | `VERIFIED` (historis) | `core/document_manager.py:154-176`; alur generate/approve/render; laporan C2.5/C2.6 `VERIFIED` | Perlu regression di tree saat ini; C2.6 bergantung provider lokal/Ollama yang tidak dijalankan audit |
+| Frontend scanner dan Playwright reliability | `VERIFIED` (historis) | `modules/frontend_scanner.py`; kontrol request/guard/HTTP; laporan B5/B6/P1-6 `REPORTED` | Regression terkini belum ada; FAIL Windows `SOMAXCONN` pada test backlog masih tercatat |
+| Request safety dan scanner 403 policy | `INTEGRATED` | `core/request_safety.py:27-43,103-133`; `core/playwright_request_guard.py:35-138`; scanner memiliki validasi `stop_after_consecutive_403` | Tidak ada bukti bypass CAPTCHA/Cloudflare/WAF; `V1-C3.3` historis VERIFIED perlu regression |
+| Authorization target | `INTEGRATED` | `core/authorization_manager.py`/`validate_authorization` dirujuk workflow; laporan P1-6 historis | Pengujian target nyata tetap bergantung `BL-13`; tidak ada target klien berizin |
+| AI provider dan guard loopback | `INTEGRATED` | `core/ai_provider.py:1-255,256-604` hanya endpoint loopback; network guard tersedia | Network guard global default disabled (`_AI_NETWORK_GUARD_ENABLED = False`); perilaku deployment perlu bukti; Ollama tidak dijalankan audit |
+| Evidence Validation Gate / AI workflow | `PARTIAL` | Gate di `modules/ai_integration.py:36-138`; `AIIntegrationManager` orphan; `modules/ai_workflow.py:317-323,363,378` cacat | `V1-C1.1A` tetap PARTIAL sampai dipakai produksi; `V1-C1.1` resmi NOT VERIFIED |
+| AI scenario/explainer/report enhancer/user guide | `PARTIAL` | Modul dan test tersedia; `create_user_guide_web_draft` terhubung di menu; report enhancer/explainer memiliki caller terbatas | Jalur finding explainer produksi tidak melewati gate; beberapa komponen library-only; runtime live tidak diulang |
+| Backup, rollback, dan prosedur | `VERIFIED` (historis) / remediasi belum diterima | `core/app_backup.py`; prosedur; 38 PASS historis; laporan remediasi 89 PASS `REPORTED`; residual RA-01–RA-06 | Rekonsiliasi Project Delivery Lead belum selesai; risiko manifest trust boundary, TOCTOU, temp cleanup, ACL/DataRoot |
+| Test harness dan isolation | `PARTIAL` | 88 file test, 1.227 `def test_`; ada test khusus backup/rollback/AI/hardening | Test belum dijalankan audit; jumlah 977/980 saling bertentangan; `pytest` tidak tersedia pada salah satu run B8; sisa `ISOTEST` menjadi sumber ERROR |
+| Dokumentasi dan governance rilis | `PARTIAL` | Banyak checkpoint dan laporan tersedia | Status resmi basi/berkonflik; HEAD, test count, BL-03, BL-11, B4, dan C4.3 perlu direkonsiliasi |
+
+### 24.6 Matriks Kelengkapan V1-C1–V1-C4
+
+Catatan tabel: **status resmi** adalah teks/status dalam acceptance criteria/baseline resmi dan tidak diubah oleh audit ini. **Status source/integrasi aktual** adalah hasil inspeksi statis. **Bukti tes** adalah historis `REPORTED`, kecuali dinyatakan lain; tidak ada test yang dijalankan dalam audit. Effort adalah estimasi perencanaan `INFERRED` (`S` ≤ 0,5 hari; `M` 1–2 hari; `L` 3–5 hari; `XL` > 5 hari atau bergantung pihak eksternal) dan bukan komitmen.
+
+#### 24.6.1 V1-C1 — AI Analysis
+
+| Kriteria | Status resmi | Source/integrasi aktual (statis) | Bukti tes historis (`REPORTED`) | Gap | Aksi wajib | Dependensi | Effort | Prioritas |
+|---|---|---|---|---|---|---|---|---|
+| **V1-C1.1** — analisis AI dapat dijalankan tanpa hallucination dan traceable ke evidence aktual | `NOT VERIFIED` (`docs/V1_RELEASE_ACCEPTANCE_CRITERIA.md:53`; baseline: NOT VERIFIED) | Gate ada di `modules/ai_integration.py:36-138`, tetapi `AIIntegrationManager` tidak punya caller produksi; `modules/ai_workflow.py` memanggil explainer langsung tanpa evidence map (`316-323`) dan memiliki cacat AI-on (`363`, `378`) | 26 test gate, 12 test integration manager, 18 hardening, 40 AI-off contract, 29 provider, dll. tersedia; laporan C1.1A 44 test OK dan laporan lain 96 AI test PASS bersifat `REPORTED` | Jalur produksi belum memakai gate; AI-on analyzer rusak secara statis; tidak ada bukti runtime aktual yang membuktikan seluruh finding AI dapat ditrace ke evidence | Pasang gate di jalur produksi `agent.py`/workflow sesuai keputusan desain; perbaiki cacat AI-on; tambahkan verifikasi evidence map/client context; jalankan targeted test dan regression | B4, B7, B8, keputusan `D-C1.1A-1`–`3` | L | **P0** |
+| **V1-C1.1A** — remediasi hardening Evidence Validation Gate | Tugas remediasi: **`PARTIAL`** (status acceptance resmi tidak diubah) | Hardening client context dan isolasi temp sudah ada secara statis; gate belum dipakai produksi; laporan C1.1A menyatakan belum ada wiring produksi | Laporan C1.1A: 44 test OK pada DataRoot sementara `REPORTED`; tidak ada bukti produksi | Wiring produksi, keputusan pemilik tentang sumber client context (`Finding` tidak diubah), dan acceptance resmi | Selesaikan keputusan pemilik; sambungkan gate ke entry point produksi; pastikan tidak ada fallback diam-diam ke legacy untuk konteks eksplisit; verifikasi dengan test dan bukti runtime | V1-C1.1, B4, B8 | M | **P0** |
+| **V1-C1.2** — mode non-AI berfungsi tanpa layanan AI | `VERIFIED` (`acceptance:54`; baseline: VERIFIED) | Jalur AI-off ada di `modules/ai_workflow.py:189-291`; provider memiliki guard loopback/network; tidak dijalankan audit | Test `test_b7_1_ai_off_contract.py` (40 definisi) dan test keamanan historis `REPORTED` PASS | Tidak ada eksekusi ulang pada tree saat ini; interaksi dengan perubahan AI workflow belum diregresi | Masukkan ke full regression B8; pertahankan mode default off; verifikasi tidak ada akses jaringan saat AI-off | B8, provider/guard | S | P2 |
+| **V1-C1.3** — tidak ada finding buatan tanpa bukti aktual | `VERIFIED` (`acceptance:55`; baseline: VERIFIED) | Evidence manager mendaftarkan/memverifikasi SHA-256; scanner dan workflow memakai evidence; bindings finding tetap dipertahankan | Bukti P1-6 historis `REPORTED`; test evidence/security tersedia | Jaminan ini rapuh bila jalur AI-on yang melewati gate dipakai; aktuasi regresi belum ada | Pertahankan ikatan evidence; setelah gate produksi terpasang, uji bahwa finding AI tidak dapat keluar tanpa evidence valid; regresi penuh | V1-C1.1, B4, B8 | S | P1 |
+
+#### 24.6.2 V1-C2 — Frontend Inspection, Website UAT Report, dan User Guide Web
+
+| Kriteria | Status resmi | Source/integrasi aktual (statis) | Bukti tes historis (`REPORTED`) | Gap | Aksi wajib | Dependensi | Effort | Prioritas |
+|---|---|---|---|---|---|---|---|---|
+| **V1-C2.1** — inspeksi frontend terhadap local test site | `VERIFIED` (`acceptance:63`) | `modules/frontend_scanner.py` + request safety/Playwright guard + evidence; terhubung melalui workflow/menu | P1-6: local test site HTTP 200/title sesuai; test Playwright/E2E historis `REPORTED` | Tidak ada eksekusi ulang; Chromium/test environment saat ini belum diverifikasi | Regresi scanner/Playwright pada DataRoot sementara dan localhost; menangkan kegagalan platform yang diketahui secara terpisah | B4, B5, B8 | S | P2 |
+| **V1-C2.2** — laporan inspeksi disimpan dan diverifikasi | `VERIFIED` (`acceptance:64`) | `agent.py` memakai `save_inspection_report`; report manager dan evidence dirujuk alur scanner | P1-6: laporan JSON tersimpan dan SHA tercatat `REPORTED` | Belum ada verifikasi file/hash aktual pada run saat ini; path/klien harus diuji | Masukkan penyimpanan laporan + verifikasi hash ke regression dan uji isolasi klien | B2, B4, B8 | S | P2 |
+| **V1-C2.3** — evidence diregistrasi dan integritasnya diverifikasi | `VERIFIED` (`acceptance:65`) | `core/evidence_manager.py` atomic index/hash/lock; `verify_evidence` dipakai scanner, dokumen, AI gate | P1-6 dan test evidence historis `REPORTED` PASS | Perlu regresi terkini; verifikasi tidak boleh hanya mengandalkan keberadaan file | Jalankan ulang test evidence/SHA-256 dan uji bukti rusak/terhapus | B4, B8 | S | P2 |
+| **V1-C2.4** — Website UAT Report dapat dihasilkan | `VERIFIED` (`acceptance:66`) | `modules/documentation_generator.py:508` `generate_document_draft`; `core.document_manager` dan `core.docx_renderer` | P1-6: dokumen UAT_Web dan manifest/versi dibuat `REPORTED` | Eksekusi saat ini belum diulang; alur produk harus memakai DataRoot terisolasi | Regresi UAT_Web + manifest/SHA + validasi isi; tidak memakai DataRoot produksi | B4, B6, B8 | S | P2 |
+| **V1-C2.5** — Website User Guide dapat dihasilkan melalui Engine | `VERIFIED` (`acceptance:67`) | `generate_document_draft` tipe `User_Guide_Web`; versi/approve/render DOCX ada di modul dokumen | B8/test `test_documentation_generator.py` historis `REPORTED`; status `NEEDS_REVIEW`, versi v0001, SHA, approve→render | Regresi belum dijalankan pada tree sekarang | Ulangi alur Engine sampai DOCX dan verifikasi hash/versi; catat output aktual | B4, B6, B8 | S | P2 |
+| **V1-C2.6** — Website User Guide dapat dihasilkan melalui AI | `VERIFIED` (`acceptance:68`; B7-5E) | `modules/ai_user_guide_generator.py` dan `create_user_guide_web_draft` terhubung di menu; provider loopback; evidence manager dipakai | B7-5E: G17 live Ollama `qwen2.5:3b`, G18 E2E menu AI→approve→DOCX 42.710 byte valid; test AI/user guide historis `REPORTED` | Bukti live bergantung provider lokal/Ollama; audit tidak menjalankan model; regression saat ini belum ada | Regresi dengan provider lokal bila tersedia; pertahankan bukti G17/G18 sebagai historis `VERIFIED`; jangan menurunkan ke mock PASS | B7, B8, provider lokal | S | P1 |
+
+#### 24.6.3 V1-C3 — Real-world Client Website Testing
+
+| Kriteria | Status resmi | Source/integrasi aktual (statis) | Bukti tes historis (`REPORTED`) | Gap | Aksi wajib | Dependensi | Effort | Prioritas |
+|---|---|---|---|---|---|---|---|---|
+| **V1-C3.1** — client isolation untuk project/client terverifikasi | `VERIFIED` (`acceptance:80`; baseline `183`) tetapi narasi `acceptance:230` menyebut belum terpenuhi; **konflik** | `core/data_paths.py`, `core/client_registry.py`, `core/path_safety.py`, evidence/logger/document manager memakai `client_id`; `agent.py` meneruskan client aktif; legacy `client_id=None` masih ada | 32 behavioral test pada DataRoot sementara (9+19+3) `REPORTED`; laporan B2/20G | Bukti produksi/runtime deployment belum ada; status resmi bertentangan; tidak boleh menganggap test sementara = produksi | Validasi jalur aktif dua klien pada runtime terkontrol; rekonsiliasi status resmi oleh Project Delivery Lead | B2, B4, B8, V1-C1.1A | M | P1 |
+| **V1-C3.2** — authorization valid untuk target website | `VERIFIED` (`acceptance:81`) | `core.authorization_manager.validate_authorization` dipakai workflow/agent; validasi scope dan read-only dirujuk test historis | P1-6: authorization `frontend` + `read_only` `REPORTED` | Belum ada regression saat ini; target nyata tetap butuh otorisasi `BL-13` | Regresi validasi/otorisasi + uji target berizin bila tersedia | B4, B8, BL-13 | S | P2 |
+| **V1-C3.3** — request safety mencegah akses ke target tidak diizinkan | `VERIFIED` (`acceptance:82`) | `core/request_safety.py` (rate/batas 403) dan `core/playwright_request_guard.py` (same-origin, sensitive query, redirect abort, shutdown aman); scanner memvalidasi konfigurasi 403 | Test request safety/guard dan scanner historis `REPORTED`; P1-3/P1-6 | Tidak ada eksekusi ulang; real-world scenarios tetap `BLOCKED` | Regresi test request safety/guard; pertahankan stop on 403; jangan menambah bypass | B5, B8 | S | P2 |
+| **V1-C3.4** — evidence dari inspeksi klien nyata dapat diverifikasi | `NOT VERIFIED` (`acceptance:83`; `BL-13 BLOCKED`) | Source mendukung evidence/SHA-256, tetapi tidak ada target klien nyata yang diizinkan; tidak boleh melewati CAPTCHA/Cloudflare/WAF | Tidak ada bukti pengujian klien nyata; hanya synthetic/local test | Blocker eksternal: target berizin, otorisasi, jadwal, dan batas pengujian | Libatkan pemilik produk/klien untuk otorisasi target; siapkan rencana uji read-only sesuai aturan; jika tidak tersedia, minta keputusan lingkup resmi; jangan pernah bypass kontrol keamanan | `BL-13`, C3.1, C3.2, B8 | XL | **P0** |
+
+#### 24.6.4 V1-C4 — Release Management
+
+| Kriteria | Status resmi | Source/integrasi aktual (statis) | Bukti tes historis (`REPORTED`) | Gap | Aksi wajib | Dependensi | Effort | Prioritas |
+|---|---|---|---|---|---|---|---|---|
+| **V1-C4.1** — versi aplikasi konsisten dengan origin/master | `VERIFIED` (`acceptance:99` dan `223`; namun hash yang dikutip basi/berbeda) | Git lokal saat audit: HEAD `7db3e0f...` == `origin/master`; working tree kotor 10 modified + 244 untracked, 0 staged | Pemeriksaan Git lokal `VERIFIED`; bukan berarti konten working tree sudah tersinkron | Acceptance mengutip `cd5f280...` dan `f2e4d11...`; perubahan lokal belum di-commit/remote; perlu commit hanya dengan instruksi eksplisit | Setelah gate B8, minta keputusan commit/sync resmi; perbarui referensi hash dokumen hanya oleh pemilik dokumen | B8, otorisasi pengguna, Project Delivery Lead | S | P1 |
+| **V1-C4.2** — backup dapat dibuat sebelum perubahan | `VERIFIED` (`acceptance:100`) | `core/app_backup.py`; menu `agent.py:103`; direktori `backups/` ada (1.820 file) | B1.2/B3.1/B3.2 dan laporan C4.3 14/14 backup-to-manifest SHA cocok `REPORTED`; tidak diverifikasi ulang di audit | Isi backup eksternal/produksi tidak diakses; bukti manifest harus diverifikasi pada lingkungan terkontrol | Verifikasi backup/manifest pada path non-produksi; dokumentasikan hash dan cakupan; jangan menyentuh DataRoot pengguna | C4.3, B4 | S | P1 |
+| **V1-C4.3** — rollback dapat dilakukan dan prosedur tersedia | `VERIFIED` historis berdasarkan 38 PASS (`acceptance:101`); remediasi baru `REPORTED` 89 PASS | `core/app_backup.py` + prosedur; guard manifest/path/hash; versi remediasi ber-hash `aa46e543...`; residual risk RA-01–RA-06 (trust boundary manifest, temp cleanup, TOCTOU, ACL/DataRoot ancestor, wording schema, acceptance evidence) | Laporan historis 26+12=38 PASS; laporan remediasi 89 (75+14) PASS, 0 skip, exit 0 `REPORTED`; audit tidak menjalankan test | Belum ada rekonsiliasi resmi atas remediasi; bukti log `%TEMP%` tidak menjadi bukti permanen audit; residual risk belum diterima resmi | Project Delivery Lead meninjau bukti remediasi dan risiko residual; jika diterima, catat keputusan terpisah tanpa menimpa sejarah; bila perlu remediasi lanjutan dengan otorisasi | C4.2, B4, B8, keputusan Lead | M | P1 |
+| **V1-C4.4** — full regression dapat dijalankan dan hasilnya dicatat | `VERIFIED` untuk eksekusi/pencatatan (`acceptance:102`; kualitas `NOT CLEAN`) | `tests/` 88 file/1.227 definisi; tree saat ini memiliki perubahan/untracked baru; B8 historis berjalan pada tree berbeda | B8 historis: 977 tes, 972 PASS, 1 FAIL, 2 ERROR, 2 SKIP, exit 1; 3 masalah diklaim test/environment (Windows `SOMAXCONN`, sisa `ISOTEST`, `pytest` tidak ada) `REPORTED`; audit tidak rerun | Tidak ada hasil regression untuk HEAD/working tree saat ini; angka 977 vs 980 BL-11 bertentangan; kualitas historis NOT CLEAN | Setelah B4 dan perbaikan yang disetujui, jalankan full regression pada tree final, catat commit/worktree, collected/pass/fail/error/skip, exit code, dan log permanen; rekonsiliasi hasil dengan baseline | B4, B5, B6, B7, environment test, otorisasi perubahan | L | **P0** |
+
+### 24.7 Penilaian Keamanan dan Integritas Data
+
+#### 24.7.1 DataRoot dan isolasi klien — `INTEGRATED` / `PARTIAL` untuk produksi
+
+- `core/data_paths.py:74-99` mewajibkan `AI_QA_DATA_DIR`, menolak nilai kosong/relatif/berada di dalam repository, dan memisahkan direktori `clients/<id>/projects` dari jalur legacy (`15-54`). Validasi `client_id` memakai pola `[A-Za-z0-9_-]{1,64}`; ini mengurangi path injection nama klien.
+- `core/client_registry.py:49-168` bersifat fail-closed untuk metadata/status klien dan memakai penulisan JSON atomik. `core/document_manager.py:154-176` memanggil registry dan memeriksa symlink serta `relative_to(root)` agar project document tidak keluar dari root proyek.
+- `agent.py` membawa konteks klien aktif dan meneruskan `client_id` di beberapa menu (misalnya sekitar `109`, `480-533`, `697`, `1075`, `1507-1572`, `2206`). Namun legacy `client_id=None` tetap ada untuk kompatibilitas; bukti bahwa semua entry point produksi selalu memakai klien aktif belum ada. `V1-C1.1A` juga menegaskan konteks eksplisit tidak boleh fallback diam-diam ke legacy.
+- **Residual risk (`REPORTED`/`INFERRED`):** DataRoot yang merupakan ancestor `APP_ROOT` tidak ditolak secara eksplisit; isolasi test synthetic belum sama dengan verifikasi deployment produksi. Jangan menganggap 32 test sementara sebagai bukti produksi penuh.
+
+#### 24.7.2 Traversal, containment, dan symlink — `INTEGRATED`; verifikasi host `BLOCKED`
+
+- `core/path_safety.py:11-65` memvalidasi project id dan memeriksa path traversal serta symlink/junction sebelum akses. Scanner, evidence manager, document manager, dan backup memakai helper ini/validasi setara (`core/evidence_manager.py:14-15`, `core/frontend_scanner.py:22-23`, `core/document_manager.py:13-15`).
+- Keterbatasan: `BL-14` tetap `BLOCKED` karena pengujian symlink/junction pada host nyata memerlukan host/privilege yang mendukung (`WinError 1314` pada host kantor). Test automated pada host yang ada bukan bukti universal untuk semua filesystem/junction Windows.
+- **Status:** kontrol path static `VERIFIED`; jaminan end-to-end di host arbitrer `PARTIAL`/`BLOCKED` pada `BL-14`.
+
+#### 24.7.3 Sanitization, logging, dan perlindungan data sensitif — `INTEGRATED`
+
+- `core/security.py` menyediakan `sanitize_text`, `sanitize_url`, `has_sensitive_url_query`, dan helper redaction. `core/logger.py:78-267` menulis log harian per konteks/folder dan menyaring konten teks; log sistem dan log proyek dipisahkan. Test logger/keamanan historis dilaporkan PASS.
+- Bukti statis mendukung kontrol sensitive data, tetapi audit tidak memeriksa DataRoot/log nyata dan tidak menjalankan test. Dua risiko harus dijaga saat release: (a) seluruh jalur log baru harus memakai sanitizer yang benar, termasuk URL/exception; (b) jangan pernah menyalin isi log/evidence klien ke laporan audit.
+- **Status:** `INTEGRATED` dengan bukti historis `REPORTED`; bukan verifikasi runtime baru.
+
+#### 24.7.4 Evidence, SHA-256, dan dokumen — `INTEGRATED` / historis `VERIFIED`
+
+- `core/evidence_manager.py` memakai hashing, lock, temporary file, `os.fsync`, dan `os.replace` untuk indeks atomik (`125-195`); `verify_evidence` dipakai scanner, dokumentasi, dan gate AI. `core/document_manager.py` memiliki pola versi/SHA/status/approval dan pemeriksaan containment. DOCX rendering dan versi `v0001` tercatat dalam bukti B7-5E/B8 historis.
+- **Keterbatasan:** audit tidak memverifikasi file evidence aktual di DataRoot; bukti hash hanya historis `REPORTED`. Integritas end-to-end juga bergantung pada gate AI produksi yang saat ini belum terpasang.
+
+#### 24.7.5 Backup dan rollback — historis `VERIFIED`; residual risk perlu keputusan
+
+- `core/app_backup.py` memiliki guard path/DataRoot, manifest, hashing, dry-run/verifikasi, dan perlindungan agar tidak menyentuh DataRoot pengguna; menu backup terhubung di `agent.py:103`. Prosedur ada di `docs/APP_ROLLBACK_PROCEDURE.md`. Bukti historis C4.3: 38 PASS (26+12); laporan remediasi 17 Desember 2026: 89 PASS (75+14), 0 skip, exit 0, pada path/synthetic root dan external backup 14/14 SHA cocok (`REPORTED`).
+- **Residual risk RA-01–RA-06 dari Bagian 23 tetap berlaku:** trust boundary manifest/allowlist, efek samping pembersihan temporary directory, TOCTOU/perubahan source saat proses, perbedaan ACL/ancestor DataRoot pada platform, presisi istilah “full schema”, dan belum adanya rekonsiliasi acceptance resmi atas remediasi baru.
+- Risiko kehilangan data: restore/rollback adalah operasi berisiko tinggi; tidak boleh dijalankan tanpa backup terverifikasi, persetujuan, path non-produksi terkontrol, dan prosedur rollback. Audit ini tidak menjalankan rollback atau menyentuh backup.
+
+#### 24.7.6 Kontrol jaringan dan AI — loopback `INTEGRATED`; gate produksi `PARTIAL`
+
+- `core/ai_provider.py:1-255,256-604` membatasi endpoint AI ke loopback `http://localhost`/`127.0.0.1`/`::1`, menolak endpoint lain, dan menyediakan guard network/timeout/response-size. `AI-NETWORK-GUARD` hanya aktif bila `set_ai_network_guard(True)` dipanggil; `_AI_NETWORK_GUARD_ENABLED` default `False`, sehingga deployment wajib memastikan konfigurasi dan mode AI-off benar. Tidak ada bukti penggunaan cloud/provider non-loopback.
+- Masalah utama bukan sekadar provider: `modules/ai_integration.py` belum dipakai produksi dan `modules/ai_workflow.py` memiliki jalur AI-on yang memanggil explainer tanpa evidence map serta defects statis. Ini melanggar prinsip no-hallucination/no-fake-finding bila AI-on diaktifkan sebelum diperbaiki.
+- **Status:** provider loopback `INTEGRATED`; AI end-to-end `PARTIAL`; tidak ada eksekusi Ollama pada audit.
+
+#### 24.7.7 Scanner, batas 403, CAPTCHA/Cloudflare/WAF — kontrol `INTEGRATED`; real-world `BLOCKED`
+
+- `core/request_safety.py:27-43,103-133` mengatur rate limit (konfigurasi 1–10 request/menit) dan stop setelah 403 berurutan. `core/playwright_request_guard.py:35-138` memblokir request lintas origin, query sensitif, redirect berbahaya, dan menyediakan shutdown aman. `modules/frontend_scanner.py` memvalidasi `stop_after_consecutive_403` (`sekitar 263-277`) dan mendeteksi halaman blokir/WAF melalui `classify_access_restriction`.
+- Tidak ditemukan kode yang mencoba melewati CAPTCHA, Cloudflare, WAF, atau kontrol keamanan setara. Perilaku yang benar adalah berhenti/menolak dan mencatat; pengujian skenario dunia nyata tetap `BLOCKED` pada `BL-13`.
+- **Status:** kontrol statis `INTEGRATED`; verifikasi situs nyata `BLOCKED`; tidak boleh ada instruksi operasional untuk bypass.
+
+#### 24.7.8 Risiko penulisan tidak diinginkan dan kehilangan data
+
+- Positif: DataRoot wajib berada di luar repo; penulisan index/evidence memakai atomic replace; path containment dan sanitizer tersedia; backup/rollback memiliki guard.
+- Residual: test/tooling historis meninggalkan artefak di repo (`ISOTEST`, `test-results`, browser profiles, backup-like files); root duplicates dan untracked files meningkatkan risiko salah target; cleanup massal dapat menghapus bukti/pekerjaan. Jangan jalankan `git clean`, `reset --hard`, hapus direktori, atau rollback tanpa persetujuan eksplisit dan backup terverifikasi.
+- Rekomendasi: sebelum pekerjaan implementasi apa pun, tetapkan DataRoot sementara di luar repo, backup file yang akan diubah, batasi scope file, dan minta persetujuan untuk setiap perubahan source/dokumen resmi.
+
+### 24.8 Kontradiksi Status Resmi vs Kondisi Aktual
+
+Kontradiksi berikut dilaporkan tanpa mengubah dokumen resmi:
+
+| No. | Lokasi / bukti | Kontradiksi | Dampak |
+|---|---|---|---|
+| 1 | `docs/V1_RELEASE_ACCEPTANCE_CRITERIA.md:80` vs `:230`; baseline `:183` vs `:188` | C3.1 dinyatakan `VERIFIED` (32 test temporary DataRoot) tetapi narasi final menyebut C3.1 belum terpenuhi/validasi produksi belum dilakukan | Status C3 dan alasan NOT READY membingungkan; perlu keputusan Lead |
+| 2 | Acceptance `:99`, `:161`, `:223`, `:231`; baseline `:13`, `:49`, `:63` | Acceptance C4.1 mengutip HEAD `cd5f280...`, bagian lain mengutip `f2e4d11...`; baseline mengutip `cd5f280...`; HEAD aktual `7db3e0f...` | Klaim versi konsisten tidak merujuk versi terkini; baseline tidak mencerminkan working tree |
+| 3 | Baseline `:52-54` vs Git aktual | Baseline mencatat 2 tracked modified dan 135/136 untracked; aktual 10 tracked modified (termasuk audit) + 244 untracked, 0 staged | Baseline Git state basi; perubahan lokal tidak boleh dianggap sinkron/resmi |
+| 4 | `docs/AI_QA_ASSISTANT_EXECUTION_ROADMAP.md:5,16-24` | Roadmap masih `PLANNED` untuk B1-B8 dan memuat path host lama, berbeda dari baseline/checkpoint yang menyatakan banyak fase selesai/terverifikasi | Roadmap resmi tidak dapat dijadikan status aktual tanpa rekonsiliasi |
+| 5 | `docs/DEVELOPMENT_BACKLOG.md:26,105` vs baseline `:136` | BL-03 `IN PROGRESS` di backlog, sedangkan baseline menyatakan `VERIFIED` (32 behavioral test) | Status backlog/fitur tidak konsisten; perlu rekonsiliasi setelah validasi produksi |
+| 6 | `docs/DEVELOPMENT_BACKLOG.md:34,243` vs B8 | BL-11 `VERIFIED` mengutip 980 tes, 0 FAIL, 0 ERROR, 3 SKIP; B8 mencatat 977 tes, 972 PASS, 1 FAIL, 2 ERROR, 2 SKIP, exit 1 | Angka hasil regression saling bertentangan; tidak ada angka yang bisa dianggap hasil tree saat ini |
+| 7 | Baseline `:122` vs laporan `V1-REMAINING` / B4-B8 | Baseline B4 `VERIFIED WITH LIMITATION`; Owner decision 17 Dec 2026: B4 `ACCEPTED WITH DOCUMENTED LIMITATIONS` — D-3/D-4 test isolation remediation VERIFIED; historical B0 `VIEWER16C` exact root cause remains `UNKNOWN`. | B4 gate dan urutan pekerjaan tidak konsisten; root cause tetap `UNKNOWN` |
+| 8 | Acceptance `:101,196,223` vs laporan remediasi C4.3 2026-12-17 | Official C4.3 `VERIFIED` berdasar 38 test historis; remediasi baru melaporkan 89 PASS (75+14) atas source/test yang berbeda | Dua baseline bukti berbeda; acceptance resmi belum direkonsiliasi dan residual risk tetap |
+| 9 | Baseline `:211-224` vs roadmap/acceptance | Baseline memakai rata-rata estimasi B1-B8 **78,75%** (95+70+75+35+90+85+80+100)/8, sedangkan roadmap masih `PLANNED`; angka ini bukan bobot acceptance resmi | Progres tampak maju secara angka tetapi kesiapan rilis tetap rendah; wajib re-baseline |
+| 10 | B8 report vs kondisi test saat ini | B8 historis menyatakan 3 masalah adalah test/environment, bukan regresi source; tree sekarang memiliki perubahan source/test/untracked baru dan test belum dijalankan ulang | Klaim “tidak ada regresi source” belum berlaku untuk tree saat ini; harus diverifikasi |
+| 11 | C4.4 definition vs B8 quality | C4.4 dinyatakan `VERIFIED` untuk eksekusi/pencatatan, tetapi hasilnya `NOT CLEAN` (FAIL/ERROR/SKIP dan exit 1) | `VERIFIED` tidak sama dengan lulus bersih; release gate tetap harus memandang kualitas regresi sebagai blocker sampai diperbaiki/direkonsiliasi |
+
+### 24.9 Rencana Penyelesaian V1 Berbasis B0–B8 dan BL-01–BL-17
+
+Rencana ini hanya memakai ID resmi yang ada; tidak membuat nomor roadmap/backlog baru. Status resmi tidak diubah oleh rencana; setiap perubahan status harus melalui checkpoint dan persetujuan Project Delivery Lead/pemilik.
+
+#### 24.9.1 Peta Penyelesaian B0–B8
+
+| Fase resmi | Status resmi saat ini | Kondisi aktual / gap | Deliverable berikutnya | Bukti verifikasi yang harus dihasilkan | Dependensi | Effort |
+|---|---|---|---|---|---|---|
+| **B0** — Baseline dan audit | `SELESAI` (baseline `:118`) | Bukti B0 tersedia, tetapi root cause `FileExistsError` B0 masih `UNKNOWN` pada laporan B4-B8 | Catat residual B0 secara eksplisit; jangan menutup root cause tanpa bukti | Referensi laporan B0 + penutupan root cause/limitation di B4 | - | S |
+| **B1** — Security hardening dan behavioral verification | `IMPLEMENTED` (baseline `:119`) | Kontrol sanitization/request guard/authorization/path safety ada; test historis PASS `REPORTED`; belum ada rerun tree saat ini | Regresi keamanan terkonsolidasi | Hasil test sanitizer, request safety, authorization, path safety + bukti tidak ada regresi | B4, B8 | M |
+| **B2** — Client isolation dan data management | `IMPLEMENTED` (baseline `:120`) | Isolasi dua klien tervalidasi di temporary DataRoot; legacy/default dan validasi produksi belum lengkap | Validasi konteks klien produksi dan rekonsiliasi status BL-03/C3.1 | Bukti dua klien terisolasi pada runtime terkontrol, termasuk evidence/log/project; catatan batas legacy | B1, B4, V1-C1.1A | M |
+| **B3** — Logger isolation dan sensitive data protection | `IMPLEMENTED` (baseline `:121`) | Sanitasi dan pemisahan log ada; test historis `REPORTED`; audit tidak menjalankan test | Regresi logger/redaction | Output test log isolation, sanitization, exception handling, tidak ada data sensitif | B1, B4, B8 | M |
+| **B4** — Path safety, evidence integrity, test isolation | `ACCEPTED WITH DOCUMENTED LIMITATIONS` (baseline `:122`; owner decision 17 Dec 2026) | D-3/D-4 test isolation remediation VERIFIED (unique project ID, containment-checked cleanup, no residue on repeated run; isolated runner TEMP/TMP/TMPDIR containment VERIFIED). Historical B0 `VIEWER16C` exact root cause remains `UNKNOWN` — no B0 traceback/log in repository; `VIEWER16C`/user DataRoot not accessed. Owner-approved documented exception to unresolved historical B0 attribution. | Temporary DataRoot, B1, B2, B3 |
+| **B5** — Scanner dan Playwright reliability | `VERIFIED` historis (baseline `:123`) | Kontrol scanner/request/WAF ada; test Chromium historis `REPORTED`; kegagalan Windows SOMAXCONN masih perlu penanganan test/environment | Regresi scanner/Playwright | Test navigasi lokal, screenshot/evidence, redirect abort, 403 stop, shutdown; tidak ada akses lintas origin | B4, Chromium lokal, B8 | M |
+| **B6** — End-to-end workflow dan document generation | `VERIFIED` historis (baseline `:124`) | Engine UAT/User Guide, versioning, SHA, DOCX ada; perlu regresi tree saat ini | Regresi E2E dokumen | Bukti UAT_Web/User_Guide_Web, manifest/versi/SHA, approve→DOCX, isolasi klien | B4, B5, B8 | M |
+| **B7** — AI integration dan portability | `VERIFIED (implementasi)` historis (baseline `:125`) | Modul/test AI tersedia; `C2.6` historis VERIFIED; gate belum terpasang produksi dan cacat AI-on ada | Implementasi wiring produksi V1-C1.1A + perbaikan AI-on; regresi AI | Test gate/evidence, provider loopback, AI-off, AI-on traceability, C2.6 live jika lingkungan tersedia; catat BL-09/BL-13/BL-14 | B4, B6, B8, keputusan desain | L |
+| **B8** — Full regression, release readiness, final verification | `COMPLETE (verifikasi)` historis (baseline `:126`); kualitas `NOT CLEAN` | Hasil 977/972/1/2/2/exit 1 berasal dari tree lama; 980 di backlog; tree sekarang berbeda; belum ada hasil aktual | Full regression final dan release readiness report | Exact commit/worktree/hash, command, jumlah collected/pass/fail/error/skip, exit code, log permanen, daftar kegagalan + klasifikasi; keputusan GO/NO-GO | B1-B7, environment test, otorisasi perubahan/commit | L |
+
+#### 24.9.2 Peta Tindak Lanjut BL-01–BL-17
+
+| ID | Status resmi/backlog | Kondisi dan tindak lanjut | Dependensi | Prioritas |
+|---|---|---|---|---|
+| **BL-01** | `VERIFIED` (14B) | `playground_server.py` `request_queue_size=64`; 8 test lulus historis. B8 menemukan test Windows `SOMAXCONN` yang mengharapkan perbandingan tidak cocok; ini masalah test/platform, bukan bukti source rusak. Perbaiki ekspektasi/fixture platform hanya dengan persetujuan dan bukti | B8 | P2 |
+| **BL-02** | `VERIFIED (batasan runtime)` | 11/11 targeted test PASS `REPORTED`; 6 kontrol keamanan; sesi browser interaktif nyata belum dijalankan. Regresi jika scan browser berubah | B5, B8 | P3 |
+| **BL-03** | `IN PROGRESS` di backlog, `VERIFIED` di baseline | 32 behavioral test temporary DataRoot `REPORTED`; gap validasi produksi/default legacy dan status dokumen bertentangan. Rekonsiliasi setelah bukti runtime | B2, B4, C3.1, V1-C1.1A | P1 |
+| **BL-04** | `OPEN` | Peningkatan konten Website User Guide; bukan blocker utama V1-C1.1/C3.4, kerjakan setelah blocker rilis | B6, keputusan konten | P2 |
+| **BL-05** | `DEFERRED TO V2` | CMS UAT/User Guide ditunda ke V2; jangan dicampurkan ke acceptance V1 | Keputusan CMS | P3 |
+| **BL-06** | `OPEN` | Evaluasi/integrasi modul AI yang library-only; tumpang tindih langsung dengan V1-C1.1A. Selesaikan desain wiring gate dan buang/pertahankan modul orphan secara eksplisit | B7, V1-C1.1A | P0/P1 |
+| **BL-07** | `OPEN` | Hardcoded path lama (`docs/AI_QA_ASSISTANT_EXECUTION_ROADMAP.md:5`) dan referensi host lain; perlu pembersihan path portabel dengan persetujuan dokumen | BL-08 | P2 |
+| **BL-08** | `OPEN` | Sinkronisasi dokumen vs source/status; setelah bukti B4/B8/C1.1/C3.4, rekonsiliasi status resmi tanpa mengubah sejarah secara diam-diam | BL-07, hasil checkpoint | P1 |
+| **BL-09** | `BLOCKED` | Verifikasi fresh-clone/perangkat kedua butuh izin akses/perangkat; siapkan checklist portabilitas setelah blocker inti | Persetujuan akses | P2 |
+| **BL-10** | `OPEN` | Housekeeping `.gitignore`/format; working tree 254 entri porcelain dan direktori artefak besar. Buat daftar kandidat dan minta persetujuan; jangan hapus massal | B8, persetujuan housekeeping | P2 |
+| **BL-11** | `VERIFIED` di backlog | Klaim 980 tes/0 FAIL/0 ERROR/3 SKIP bertentangan dengan B8 977/972/1/2/2. Revalidasi hasil dengan regression aktual dan sumber angka | B8 | P1 |
+| **BL-12** | `OPEN` | Bukti Checkpoint 11F tidak ditemukan; lengkapi atau catat sebagai hilang secara historis | Dokumentasi | P3 |
+| **BL-13** | `BLOCKED` | Target klien nyata berizin diperlukan untuk V1-C3.4; minta target/otorisasi, siapkan test read-only, dan tolak segala bypass CAPTCHA/Cloudflare/WAF. Jika tidak tersedia, eskalasi keputusan lingkup | Pemilik produk/klien, C3.1/C3.2 | **P0** |
+| **BL-14** | `BLOCKED` | Uji symlink/junction containment pada host yang mendukung; host sekarang `WinError 1314`. Rencanakan host/privilege terkontrol dan catat sebagai batasan bila tidak tersedia | Host/privilege | P1 |
+| **BL-15** | `VERIFIED` (14C) | Demo E2E Playground historis PASS; regresi bila scanner/server berubah | B5, B8 | P3 |
+| **BL-16** | `OPEN` | Selaraskan fixture server test lain dengan `PlaygroundServer`; membantu mengurangi variasi environment/test | BL-01, B8 | P2 |
+| **BL-17** | `VERIFIED` (15) | `img tanpa src` tidak dihitung `unverified`; pertahankan di regresi scanner | B5, B8 | P3 |
+
+#### 24.9.3 Blocker, Critical Path, dan Urutan Checkpoint
+
+**Blocker rilis (P0):**
+
+- `V1-C1.1`/`V1-C1.1A`: gate belum dipakai di alur produksi; cacat AI-on harus diperbaiki dan dibuktikan.
+- `V1-C3.4`: tidak ada pengujian website klien nyata berizin (`BL-13`).
+- `B4`/`B8`: root cause `FileExistsError` B4 belum tertutup dan full regression terkini belum bersih/tercatat pada tree final.
+- `V1-C4.4` dalam implikasi kualitas: eksekusi resmi sudah `VERIFIED`, tetapi kualitas regression `NOT CLEAN`; blocker rilis adalah memperbaiki/meregresi sampai kualitas dapat diterima, bukan mengubah status historis.
+
+**Critical path yang direkomendasikan:**
+
+1. **Checkpoint B4 (next immediate checkpoint).** Tutup bukti B4: reproduksi terisolasi untuk `FileExistsError`/`ISOTEST`, verifikasi test isolation memakai DataRoot sementara di luar repo, catat apakah root cause ditemukan atau tetap `UNKNOWN`. Jangan menyentuh DataRoot pengguna. Output: laporan B4 yang konsisten dengan status resmi dan keputusan `GO/NO-GO`; ini membuka jalan B8.
+2. **Checkpoint B8 baseline terkini.** Setelah kondisi test/environment stabil, jalankan full regression pada tree yang akan dirilis (dengan persetujuan untuk perubahan yang diperlukan), catat commit/worktree, kode keluar, collected/pass/fail/error/skip, serta klasifikasi kegagalan. Rekonsiliasi angka 977/980/88 file test/1.227 definisi statis. Output: baseline regression aktual; jika masih ada kegagalan, daftar blocker terukur.
+3. **Checkpoint V1-C1.1A / V1-C1.1.** Setelah keputusan pemilik `D-C1.1A-1`–`3`, sambungkan `Evidence Validation Gate` ke entry point produksi (termasuk konteks klien yang benar tanpa fallback diam-diam), perbaiki `modules/ai_workflow.py:317-323,363,378`, dan tambahkan/verifikasi test gate, evidence map, AI-off/AI-on. Output: bukti statis + test + runtime bahwa jalur produksi tidak dapat menghasilkan hasil AI tanpa evidence tervalidasi dan tidak ada finding palsu.
+4. **Checkpoint V1-C3.4 / BL-13.** Jika target klien berizin tersedia, jalankan pengujian read-only yang disetujui, simpan evidence/SHA-256 di DataRoot terkontrol, dan verifikasi integritas. Jika target tetap tidak tersedia, status tetap `BLOCKED`/`NOT VERIFIED`; eskalasi keputusan produk. Jangan sekali-kali melakukan bypass.
+5. **Checkpoint B8 final dan rekonsiliasi rilis.** Setelah implementasi yang disetujui selesai, jalankan full regression final, tutup bukti backup/rollback C4.3 (termasuk keputusan Lead atas remediasi 89 test), perbarui status dokumen melalui pemilik, dan tetapkan GO/NO-GO. Perubahan commit/push hanya dengan instruksi eksplisit.
+
+Pekerjaan paralel non-kritis yang boleh direncanakan tanpa menghambat critical path: rekonsiliasi dokumen (BL-08/BL-07), persiapan akses `BL-09`/`BL-14`, housekeeping terencana (BL-10/BL-16), dan pembersihan duplikat/stale setelah ada daftar hash dan persetujuan. Jangan menjalankan pembersihan sebelum backup dan persetujuan tersedia.
+
+**Strategi eksekusi dan pengendalian risiko:**
+
+- Gunakan DataRoot sementara di luar repository untuk setiap test; jangan pernah menunjuk ke DataRoot produksi.
+- Sebelum perubahan source/tes/dokumen, buat backup dengan prosedur yang ada dan verifikasi manifest/hash; batasi perubahan pada file yang disetujui.
+- Jangan commit/push/pull/fetch/reset/clean atau menghapus file tanpa instruksi eksplisit. Perubahan lokal saat ini bukan bukti remote acceptance.
+- Untuk setiap checkpoint, simpan bukti aktual yang dapat diaudit: perintah, environment, commit/worktree, hash file, exit code, jumlah tes, log (tanpa secret/data klien), dan keputusan pemilik.
+- Pertahankan larangan bypass CAPTCHA/Cloudflare/WAF dan batas stop 403/rate limit; kegagalan keamanan harus menghentikan pengujian, bukan diakali.
+- Jika kegagalan B8 berupa masalah test/platform (`SOMAXCONN`, `pytest` tidak tersedia, sisa `ISOTEST`), perbaiki environment/isolasi test dengan persetujuan dan buktikan bukan regresi source; jangan menghapus atau melemahkan test hanya agar hijau.
+- Estimasi effort total critical path: B4 `M` + B8 baseline/final `L` + C1.1/C1.1A `L` + C3.4 `XL` (dominan ketergantungan eksternal) + rekonsiliasi C4.3/dokumen `M` — **perkiraan kasar `L`–`XL`, `INFERRED`**, sangat bergantung ketersediaan target berizin, lingkungan browser/Ollama, dan keputusan pemilik. Tidak ada komitmen waktu yang bisa diberikan tanpa eksekusi.
+
+### 24.10 Penilaian Progres, Kesiapan Rilis, dan Re-baselining
+
+- **Angka resmi:** baseline 14 Desember 2026 mencantumkan rata-rata estimasi B1-B8 **78,75%** (`docs/AI_QA_ASSISTANT_PROJECT_CONTROL_BASELINE.md:211-224`). Angka itu adalah rata-rata sederhana kolom update (B1 95, B2 70, B3 75, B4 35, B5 90, B6 85, B7 80, B8 100), bukan metrik berbobot acceptance criteria; baseline sendiri menyebutnya estimasi sementara.
+- **Penilaian bukti:** progres implementasi source cukup luas (kontrol keamanan, scanner, evidence, dokumen, backup, AI library), tetapi kesiapan rilis tetap **NOT READY** karena kriteria wajib C1 dan C3 belum terpenuhi dengan bukti aktual dan kualitas B8 `NOT CLEAN`. Angka 78,75% tidak boleh dipakai untuk mengklaim bahwa 78,75% acceptance criteria sudah `VERIFIED`.
+- **Perbedaan terhadap baseline resmi:** HEAD/working tree, jumlah tracked/untracked, dan test hasil B8 pada baseline tidak cocok dengan kondisi saat audit; sebagian perubahan source/test baru belum di-commit; laporan C4.3 remediasi 89 test baru muncul setelah baseline; status BL-03/BL-11/B4 dan C3.1 saling bertentangan; roadmap masih `PLANNED`. Perubahan lokal tidak boleh dihitung sebagai progres yang sudah tersinkron atau diterima resmi.
+- **Kebutuhan re-baselining:** **YA, diperlukan** setelah bukti B4/B8/C1.1/C3.4 tersedia dan keputusan Lead diperoleh. Re-baselining harus dilakukan oleh pemilik dokumen dengan mereferensikan checkpoint, hash/commit yang tepat, jumlah test aktual, status resmi yang direkonsiliasi, dan pemisahan tegas antara historical evidence (38 PASS C4.3, 977 B8, 44 C1.1A, 89 remediasi) dan hasil baru. Audit ini tidak mengubah baseline, roadmap, backlog, atau acceptance criteria.
+
+### 24.11 Kesimpulan Audit, Batasan, dan Keputusan yang Diperlukan
+
+**Status akhir audit:** audit read-only selesai; temuan statis yang dikutip berstatus `VERIFIED` sebagai hasil pembacaan source/dokumen pada snapshot ini; seluruh eksekusi historis berstatus `REPORTED`; gap yang bergantung pada target/izin/host berstatus `BLOCKED`; root cause `FileExistsError` B0 tetap `UNKNOWN` sampai B4 membuktikan sebaliknya.
+
+**Keputusan yang diperlukan dari pemilik/Project Delivery Lead (bukan diambil oleh audit):**
+
+1. Menyetujui urutan checkpoint B4 → B8 → V1-C1.1A/V1-C1.1 → V1-C3.4 dan batas file yang boleh diubah pada tiap checkpoint.
+2. Memberikan keputusan desain konteks klien `D-C1.1A-1`–`3` agar gate dapat diwiring ke produksi tanpa fallback legacy diam-diam.
+3. Menyediakan target klien berizin dan otorisasi untuk `BL-13`, atau memberikan keputusan lingkup resmi bila target tidak tersedia.
+4. Menentukan apakah remediasi C4.3 (89 test `REPORTED`) diterima sebagai bukti baru di samping status historis 38 test, serta menerima/menolak residual risk RA-01–RA-06.
+5. Memberikan instruksi eksplisit untuk commit/push/sinkronisasi hanya setelah regression final dan rekonsiliasi selesai.
+6. Menyetujui rencana housekeeping/duplikat dan perubahan dokumen resmi; tanpa persetujuan tersebut, tidak ada penghapusan atau perubahan status yang boleh dilakukan.
+
+**Rekomendasi tegas:** jangan menyatakan V1 siap rilis. Selesaikan B4/B8 terlebih dahulu, wiring gate AI produksi, dan bukti klien nyata; pertahankan semua status historis resmi sampai keputusan pemilik. Audit ini berhenti di sini tanpa implementasi, tanpa eksekusi test/aplikasi, tanpa mutasi Git, dan tanpa perubahan file lain selain append Bagian 24 ini.

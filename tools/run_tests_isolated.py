@@ -30,6 +30,12 @@ _MARKER = os.path.join(_TEMP_ROOT, "runner_marker.txt")
 with open(_MARKER, "w", encoding="utf-8") as _f:
     _f.write("isolated runner active\n")
 
+# Set TEMP, TMP, and TMPDIR under the temporary root so that
+# tempfile.mkdtemp() and other Python temp operations are contained
+# within the diagnostic root rather than the system OS temp directory.
+_TMP_SUBDIR = os.path.join(_TEMP_ROOT, "os_tmp")
+os.makedirs(_TMP_SUBDIR, exist_ok=True)
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run tests with isolated DataRoot.")
@@ -42,6 +48,9 @@ def main() -> int:
     env = os.environ.copy()
     env["AI_QA_DATA_DIR"] = _TEMP_ROOT
     env["AI_QA_TEST_RUNNER_ACTIVE"] = "1"
+    env["TEMP"] = _TMP_SUBDIR
+    env["TMP"] = _TMP_SUBDIR
+    env["TMPDIR"] = _TMP_SUBDIR
 
     if args.tests:
         cmd = [sys.executable, "-m", "unittest"] + args.tests
@@ -56,7 +65,7 @@ def main() -> int:
         proc = subprocess.run(cmd, env=env)
         return proc.returncode
     finally:
-        shutil.rmtree(_TEMP_ROOT, ignore_errors=True)
+        shutil.rmtree(_TEMP_ROOT)
 
 
 if __name__ == "__main__":

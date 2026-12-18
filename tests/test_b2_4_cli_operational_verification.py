@@ -72,7 +72,19 @@ class B2_4CLIOperationalVerification(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        previous_data_dir = os.environ.get("AI_QA_DATA_DIR")
         os.environ["AI_QA_DATA_DIR"] = str(self.root)
+
+        def _restore_data_dir():
+            # Restore before self.temp.cleanup (addCleanup is LIFO) so the
+            # variable never outlives its directory and leaks into other
+            # test modules running in the same process.
+            if previous_data_dir is None:
+                os.environ.pop("AI_QA_DATA_DIR", None)
+            else:
+                os.environ["AI_QA_DATA_DIR"] = previous_data_dir
+
+        self.addCleanup(_restore_data_dir)
         self.data_patch = patch.object(data_paths, "DATA_ROOT", self.root)
         self.data_patch.start()
         self.addCleanup(self.data_patch.stop)

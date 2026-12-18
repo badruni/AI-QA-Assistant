@@ -24,6 +24,8 @@ from core.document_manager import create_document, create_version
 from core.evidence_manager import list_evidence, verify_evidence
 from core.findings import Finding
 from core.project_manager import get_project, get_project_directory, validate_project_id
+from core.security import sanitize_text, sanitize_url
+from modules.documentation_generator import _make_web_guide_sections
 
 logger = logging.getLogger(__name__)
 
@@ -187,12 +189,18 @@ class AIUserGuideGenerator:
         discovery_result: Dict[str, Any],
         scanner_results: Optional[Dict[str, Any]],
     ) -> str:
-        """Build context from discovery results for AI prompt."""
+        """Build context from discovery results for AI prompt.
+
+        Every value inserted into the prompt is sanitized with the project's
+        security patterns so cookie/token/secret values never leave the
+        application as plain text.
+        """
         context_parts = []
 
         # Basic project/discovery info
-        context_parts.append(f"Document Type: {document_type}")
-        context_parts.append(f"Project/URL Base: {discovery_result.get('base_url', 'N/A')}")
+        context_parts.append(f"Document Type: {sanitize_text(str(document_type))}")
+        base_url = discovery_result.get('base_url', 'N/A')
+        context_parts.append(f"Project/URL Base: {sanitize_url(base_url)}")
 
         # Add discovered pages
         pages = discovery_result.get('pages', [])
@@ -200,29 +208,42 @@ class AIUserGuideGenerator:
 
         # List pages with basic info (limit to max_pages)
         for page in pages[: self.config.max_pages]:
-            url = page.get('url', 'N/A')
+            url = page.get('url') or page.get('page_url') or 'N/A'
             title = page.get('title', 'N/A')
             http_status = page.get('http_status', 'N/A')
-            context_parts.append(f"  - {url} (title: {title}, status: {http_status})")
+            context_parts.append(
+                "  - %s (title: %s, status: %s)"
+                % (sanitize_url(url), sanitize_text(str(title)),
+                   sanitize_text(str(http_status)))
+            )
 
         # Add scanner/observation results if available
         if scanner_results:
             component_counts = scanner_results.get('component_counts', {})
-            if component_counts:
-                context_parts.append(f"Component Counts: {component_counts}")
+            if isinstance(component_counts, dict):
+                safe_counts = {
+                    str(sanitize_text(str(k))): sanitize_text(str(v))
+                    for k, v in component_counts.items()
+                }
+                context_parts.append(f"Component Counts: {safe_counts}")
 
             internal_links = scanner_results.get('internal_links', [])
             if internal_links:
                 context_parts.append(f"Internal Links Found: {len(internal_links)}")
                 # List a few links
                 for link in internal_links[:5]:
-                    context_parts.append(f"    Link: {link}")
+                    context_parts.append("    Link: %s" % sanitize_url(link))
 
         # Add navigation/element info
         page = discovery_result.get('pages', [{}])[0] if discovery_result.get('pages') else {}
         elements = page.get('element_counts', {})
-        if elements:
-            context_parts.append(f"Element Types: {elements}")
+        if isinstance(elements, dict):
+            safe_elements = {
+                str(sanitize_text(str(k))): sanitize_text(str(v))
+                for k, v in elements.items()
+            }
+            if safe_elements:
+                context_parts.append(f"Element Types: {safe_elements}")
 
         return '\n'.join(context_parts)
 
@@ -263,6 +284,59 @@ class AIUserGuideGenerator:
         }}
         """
 
+    # Limits used to reject unreasonably large AI responses before they can
+    # affect stored documents.
+    _MAX_REFERENCE_ITEMS = 1000
+    _MAX_STRING_LENGTH = 50000
+
+    @staticmethod
+    def _extract_json_object(text):
+        """Extract the first balanced top-level JSON object from ``text``.
+
+        Unlike a naive ``\\{[^}]*\\}`` regex this handles nested braces and
+        braces that appear inside string values, so a response such as
+        ``{"pages_referenced": ["a{b}c"]}`` is parsed correctly instead of
+        being truncated at the first closing brace.
+        """
+        if not isinstance(text, str):
+            return None
+        start = text.find("{")
+        if start == -1:
+            return None
+        depth = 0
+        in_string = False
+        escape = False
+        for index in range(start, len(text)):
+            ch = text[index]
+            if escape:
+                escape = False
+                continue
+            if in_string:
+                if ch == "\\":
+                    escape = True
+                elif ch == '"':
+                    in_string = False
+                continue
+            if ch == '"':
+                in_string = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[start:index + 1]
+        return None
+
+    def _is_valid_string_list(self, value):
+        return (
+            isinstance(value, list)
+            and len(value) <= self._MAX_REFERENCE_ITEMS
+            and all(
+                isinstance(item, str) and len(item) <= self._MAX_STRING_LENGTH
+                for item in value
+            )
+        )
+
     def _parse_guide_response(
         self,
         raw_response: str,
@@ -273,15 +347,19 @@ class AIUserGuideGenerator:
         """Parse and validate AI response for User Guide generation."""
 
         # Try to extract JSON
-        json_match = re.search(r'\{[^}]*\}', raw_response, re.DOTALL)
+        json_match = self._extract_json_object(raw_response)
         if not json_match:
             logger.warning("AI User Guide response contained no JSON, using deterministic fallback")
             return self._deterministic_guide(document_type, discovery_result, scanner_results)
 
         try:
-            parsed = json.loads(json_match.group(0))
+            parsed = json.loads(json_match)
         except json.JSONDecodeError:
             logger.warning("AI User Guide JSON parse failed, using deterministic fallback")
+            return self._deterministic_guide(document_type, discovery_result, scanner_results)
+
+        if not isinstance(parsed, dict):
+            logger.warning("AI User Guide response is not a JSON object, using deterministic fallback")
             return self._deterministic_guide(document_type, discovery_result, scanner_results)
 
         # Extract fields with defaults
@@ -292,18 +370,32 @@ class AIUserGuideGenerator:
         confidence = parsed.get("ai_confidence", "low")
         requires_review = parsed.get("ai_requires_review", True)
 
+        # Validate schema/field types. Any invalid field forces a safe
+        # deterministic fallback so malformed AI output never reaches a document.
+        if not isinstance(guide_content, str) or len(guide_content) > self._MAX_STRING_LENGTH:
+            logger.warning("AI User Guide guide_content has invalid type, using deterministic fallback")
+            return self._deterministic_guide(document_type, discovery_result, scanner_results)
+        if not self._is_valid_string_list(pages_referenced):
+            logger.warning("AI User Guide pages_referenced has invalid type, using deterministic fallback")
+            return self._deterministic_guide(document_type, discovery_result, scanner_results)
+        if not self._is_valid_string_list(elements_referenced):
+            logger.warning("AI User Guide elements_referenced has invalid type, using deterministic fallback")
+            return self._deterministic_guide(document_type, discovery_result, scanner_results)
+        if not self._is_valid_string_list(unverified_sections):
+            logger.warning("AI User Guide unverified_sections has invalid type, using deterministic fallback")
+            return self._deterministic_guide(document_type, discovery_result, scanner_results)
+        if confidence not in ("high", "medium", "low"):
+            logger.warning("AI User Guide ai_confidence has invalid value, using deterministic fallback")
+            return self._deterministic_guide(document_type, discovery_result, scanner_results)
+
         # CRITICAL: requires_review MUST be True - never auto-approve
         if requires_review is False:
             logger.warning("AI attempted to set requires_review=False - overriding to True")
             requires_review = True
 
-        # Validate confidence
-        if confidence not in ("high", "medium", "low"):
-            confidence = "low"
-
         # Build result - preserve all data, add AI narration
         result = {
-            "guide_content": guide_content if guide_content else "",
+            "guide_content": guide_content,
             "guide_type": document_type,
             "ai_available": True,
             "ai_requires_review": True,  # ALWAYS True
@@ -314,10 +406,6 @@ class AIUserGuideGenerator:
             "elements_referenced": elements_referenced,
             "unverified_sections": unverified_sections,
         }
-
-        # Ensure unverified_sections is a list
-        if not isinstance(result["unverified_sections"], list):
-            result["unverified_sections"] = []
 
         return result
 
@@ -524,7 +612,7 @@ def _evidence_state(project_id, pages, client_id=None):
 
 
 def create_user_guide_web_draft(project_id, client_id=None, document_id=None,
-                                generator=None):
+                                generator=None, idempotency_key: str | None = None):
     """Create (or version) an actual ``User_Guide_Web`` document.
 
     Flow:
@@ -545,6 +633,9 @@ def create_user_guide_web_draft(project_id, client_id=None, document_id=None,
         document_id: when given, append a new immutable version instead of
             creating a new document (append-only versioning).
         generator: optional pre-configured ``AIUserGuideGenerator`` (tests).
+        idempotency_key: optional key to make a retry of the same logical
+            operation return the existing document/version instead of creating
+            a duplicate.
 
     Returns:
         The document record from ``document_manager``.
@@ -576,6 +667,14 @@ def create_user_guide_web_draft(project_id, client_id=None, document_id=None,
         raise ValueError(f"BLOCKED: {guide['error']}")
 
     evidence = _evidence_state(project_id, pages, client_id=client_id)
+    evidence_records = list_evidence(project_id, client_id=client_id)
+
+    # G8: reuse the existing engine section builder so the AI-off path shares
+    # the same content model (sections / section count) as
+    # documentation_generator.generate_document_draft.
+    sections, web_guide_unverified = _make_web_guide_sections(
+        project, discovery, evidence_records, client_id=client_id
+    )
 
     unverified = []
 
@@ -588,6 +687,8 @@ def create_user_guide_web_draft(project_id, client_id=None, document_id=None,
         _add(item)
     for note in evidence["page_notes"]:
         _add(note)
+    for item in web_guide_unverified or []:
+        _add(item)
     if guide.get("ai_available"):
         _add(
             "Narasi user guide dihasilkan AI dan belum diverifikasi reviewer; "
@@ -598,6 +699,44 @@ def create_user_guide_web_draft(project_id, client_id=None, document_id=None,
         "setelah konfirmasi manusia."
     )
 
+    # G10: cross-check AI references against actually discovered pages/elements.
+    # Fictional or unknown references are removed and recorded, never silently
+    # accepted, and never replaced with invented values.
+    source_pages = [url for url in (_page_url(page) for page in pages) if url]
+    known_elements = set()
+    for page in pages:
+        counts = page.get("element_counts") or {}
+        if isinstance(counts, dict):
+            for key in counts:
+                known_elements.add(str(key))
+
+    accepted_pages, discarded_pages = [], []
+    for item in guide.get("pages_referenced") or []:
+        item = str(item).strip()
+        if item and item in source_pages:
+            accepted_pages.append(item)
+        elif item:
+            discarded_pages.append(item)
+
+    accepted_elements, discarded_elements = [], []
+    for item in guide.get("elements_referenced") or []:
+        item = str(item).strip()
+        if item and item in known_elements:
+            accepted_elements.append(item)
+        elif item:
+            discarded_elements.append(item)
+
+    for item in discarded_pages:
+        _add(
+            "Referensi halaman dari respons AI tidak ditemukan dalam data discovery dan dibuang: %s"
+            % item
+        )
+    for item in discarded_elements:
+        _add(
+            "Referensi elemen dari respons AI tidak ditemukan dalam data discovery dan dibuang: %s"
+            % item
+        )
+
     content = {
         "guide_content": guide.get("guide_content") or "",
         "guide_type": "User_Guide_Web",
@@ -606,10 +745,13 @@ def create_user_guide_web_draft(project_id, client_id=None, document_id=None,
         "ai_confidence": guide.get("ai_confidence") or "low",
         "ai_source": guide.get("ai_source") or "none",
         "ai_model": guide.get("ai_model") or "",
-        "pages_referenced": [str(item) for item in guide.get("pages_referenced") or []],
-        "elements_referenced": [str(item) for item in guide.get("elements_referenced") or []],
-        "source_pages": [url for url in (_page_url(page) for page in pages) if url],
+        "pages_referenced": accepted_pages,
+        "elements_referenced": accepted_elements,
+        "discarded_pages_referenced": discarded_pages,
+        "discarded_elements_referenced": discarded_elements,
+        "source_pages": source_pages,
         "source_report": report_name,
+        "sections": sections,
     }
 
     source_summary = {
@@ -634,6 +776,7 @@ def create_user_guide_web_draft(project_id, client_id=None, document_id=None,
             source_summary=source_summary,
             unverified_sections=unverified,
             client_id=client_id,
+            idempotency_key=idempotency_key,
         )
     return create_version(
         project_id=project_id,
@@ -643,4 +786,5 @@ def create_user_guide_web_draft(project_id, client_id=None, document_id=None,
         source_summary=source_summary,
         unverified_sections=unverified,
         client_id=client_id,
+        idempotency_key=idempotency_key,
     )

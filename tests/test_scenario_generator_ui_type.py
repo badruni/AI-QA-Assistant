@@ -10,13 +10,21 @@ from unittest.mock import patch
 _TMP = Path(tempfile.mkdtemp(prefix="ui_type_"))
 _TMP.mkdir(parents=True, exist_ok=True)
 (_TMP / "projects").mkdir(parents=True, exist_ok=True)
+# Under the isolated runner the DataRoot is owned by the runner; mutating
+# AI_QA_DATA_DIR at import time here would leak into every test module
+# that runs afterwards in the same process (import happens before any
+# test executes).
+_UNDER_RUNNER = os.environ.get("AI_QA_TEST_RUNNER_ACTIVE") == "1"
 _ORIGINAL = os.environ.get("AI_QA_DATA_DIR")
-os.environ["AI_QA_DATA_DIR"] = str(_TMP)
+if not _UNDER_RUNNER:
+    os.environ["AI_QA_DATA_DIR"] = str(_TMP)
 
 import atexit
 
 
 def _restore():
+    if _UNDER_RUNNER:
+        return
     if _ORIGINAL is None:
         os.environ.pop("AI_QA_DATA_DIR", None)
     else:

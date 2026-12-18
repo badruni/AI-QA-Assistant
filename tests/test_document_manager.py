@@ -133,6 +133,61 @@ class DocumentManagerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.create()
 
+    def test_rollback_creates_new_version_with_previous_content(self):
+        """Rollback = buat versi baru yang mengembalikan konten versi lama.
+
+        Semua versi lama tetap utuh (immutable); tidak ada versi yang ditimpa.
+        """
+        # v1: konten awal
+        result = self.create(content={"sections": [{"name": "v1", "data": "awal"}]})
+        doc_id = result["manifest"]["document_id"]
+        v1_version = result["version"]
+        v1_content = v1_version["content"]
+        v1_sha = v1_version["content_sha256"]
+
+        # v2: konten berubah
+        v2 = document_manager.create_version(
+            self.project_id, doc_id,
+            content={"sections": [{"name": "v2", "data": "diubah"}]},
+        )
+        self.assertEqual(v2["manifest"]["current_version"], 2)
+        self.assertEqual(v2["version"]["content"]["sections"][0]["name"], "v2")
+
+        # v3: rollback ke konten v1 (buat versi baru dengan konten v1)
+        rolled_back = document_manager.create_version(
+            self.project_id, doc_id,
+            content=v1_content,
+            source_summary=v1_version.get("source_summary"),
+            unverified_sections=v1_version.get("unverified_sections", []),
+            resolved_unverified=v1_version.get("resolved_unverified", []),
+        )
+        self.assertEqual(rolled_back["manifest"]["current_version"], 3)
+        self.assertEqual(rolled_back["version"]["content"]["sections"][0]["name"], "v1")
+        self.assertEqual(rolled_back["version"]["content_sha256"], v1_sha)
+
+        # Semua versi tetap ada dan tidak ditimpa
+        final = document_manager.get_document(self.project_id, doc_id)
+        self.assertEqual(len(final["manifest"]["versions"]), 3)
+        versions = final["manifest"]["versions"]
+        self.assertEqual(versions[0]["version"], 1)
+        self.assertEqual(versions[0]["content_sha256"], v1_sha)
+        self.assertEqual(versions[1]["version"], 2)
+        self.assertEqual(versions[1]["content_sha256"], v2["version"]["content_sha256"])
+        self.assertEqual(versions[2]["version"], 3)
+        self.assertEqual(versions[2]["content_sha256"], v1_sha)
+
+        # File versi di disk tetap utuh
+        v1_path = self.project_dir / "documentation" / doc_id / "v0001.json"
+        v2_path = self.project_dir / "documentation" / doc_id / "v0002.json"
+        v3_path = self.project_dir / "documentation" / doc_id / "v0003.json"
+        self.assertTrue(v1_path.is_file())
+        self.assertTrue(v2_path.is_file())
+        self.assertTrue(v3_path.is_file())
+        v1_on_disk = json.loads(v1_path.read_text(encoding="utf-8"))
+        self.assertEqual(v1_on_disk["content_sha256"], v1_sha)
+        self.assertEqual(v1_on_disk["content"]["sections"][0]["name"], "v1")
+
+
 
 if __name__ == "__main__":
     unittest.main()

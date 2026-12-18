@@ -2,18 +2,36 @@
 from datetime import datetime, timezone
 import json
 
-from core.project_manager import PROJECTS_DIR, get_project, validate_project_id
+from core.data_paths import get_projects_dir
+from core.project_manager import (
+    PROJECTS_DIR,
+    get_project,
+    get_project_directory,
+    validate_project_id,
+)
 from core.document_manager import create_document, list_documents, acknowledge_unverified
 from core.document_content_model import create_document_content, make_section
 from core.evidence_manager import list_evidence, verify_evidence
 from core.test_case_model import get_test_case, list_test_cases
 
 
-def _reports(project_id):
+def _projects_dir(client_id=None):
+    """Return the project base directory for a namespace.
+
+    ``PROJECTS_DIR`` stays the legacy single-tenant base so existing callers
+    and tests that patch this module attribute keep working. Client mode uses
+    the DataRoot client namespace instead of the legacy location.
+    """
+    if client_id is None:
+        return PROJECTS_DIR
+    return get_projects_dir(client_id)
+
+
+def _reports(project_id, client_id=None):
     validate_project_id(project_id)
-    get_project(project_id)
-    root = (PROJECTS_DIR / project_id / "reports").resolve()
-    project_root = (PROJECTS_DIR / project_id).resolve()
+    get_project(project_id, client_id=client_id)
+    project_root = get_project_directory(project_id, client_id=client_id)
+    root = (project_root / "reports").resolve()
     try:
         root.relative_to(project_root)
     except ValueError:
@@ -35,12 +53,14 @@ def _reports(project_id):
     return records
 
 
-def _evidence_for_page(project_id, page_url, evidence_records):
+def _evidence_for_page(project_id, page_url, evidence_records, client_id=None):
     for item in evidence_records:
         if item.get("evidence_type") != "screenshot":
             continue
         evidence_id = item.get("evidence_id")
-        if item.get("page_url") == page_url and evidence_id and verify_evidence(project_id, evidence_id):
+        if item.get("page_url") == page_url and evidence_id and verify_evidence(
+            project_id, evidence_id, client_id=client_id
+        ):
             return evidence_id
     return None
 
@@ -154,7 +174,7 @@ def _category_label(value):
     return labels.get(str(value), str(value))
 
 
-def _make_uat_sections(project, result, evidence_records, test_run_result=None):
+def _make_uat_sections(project, result, evidence_records, test_run_result=None, client_id=None):
     pages = result.get("pages") or []
     findings = result.get("findings") or []
     project_name = project.get("project_name", "Belum tersedia")
@@ -167,7 +187,11 @@ def _make_uat_sections(project, result, evidence_records, test_run_result=None):
     test_case_map = {}
     if project_id:
         try:
-            for tc in list_test_cases(project_id, projects_dir=PROJECTS_DIR):
+            for tc in list_test_cases(
+                project_id,
+                projects_dir=_projects_dir(client_id),
+                client_id=client_id,
+            ):
                 test_case_map[tc.test_case_id] = tc
         except Exception:
             test_case_map = {}
@@ -307,7 +331,9 @@ def _make_uat_sections(project, result, evidence_records, test_run_result=None):
         url = page.get("page_url") if isinstance(page, dict) else getattr(page, "page_url", None)
         if not url and isinstance(page, dict):
             url = page.get("url")
-        evidence_id = _evidence_for_page(project.get("project_id"), url, evidence_records) if url else None
+        evidence_id = _evidence_for_page(
+            project.get("project_id"), url, evidence_records, client_id=client_id
+        ) if url else None
         if evidence_id:
             sections.append(make_section("Evidence observasi", [
                 {"type": "image", "evidence_id": evidence_id, "caption": f"Screenshot observasi: {url}", "alt": "Screenshot halaman yang diamati"}
@@ -328,7 +354,7 @@ def _make_uat_sections(project, result, evidence_records, test_run_result=None):
             "Status halaman pada laporan Generic UAT adalah status inspeksi, bukan bukti keberhasilan fungsi bisnis.",
         ]
     return sections, unverified
-def _make_web_guide_sections(project, result, evidence_records):
+def _make_web_guide_sections(project, result, evidence_records, client_id=None):
     pages = result.get("pages") or []
     project_name = project.get("project_name", "Belum tersedia")
     base_url = project.get("base_url") or project.get("website_url") or project.get("web_url") or (
@@ -424,7 +450,9 @@ def _make_web_guide_sections(project, result, evidence_records):
             url = page.get("page_url") or page.get("url")
         else:
             url = getattr(page, "url", None) or getattr(page, "page_url", None)
-        evidence_id = _evidence_for_page(project_id, url, evidence_records) if url else None
+        evidence_id = _evidence_for_page(
+            project_id, url, evidence_records, client_id=client_id
+        ) if url else None
         if evidence_id:
             sections.append(make_section("Screenshot halaman website", [
                 {"type": "image", "evidence_id": evidence_id, "caption": str(url), "alt": "Screenshot halaman website"}
@@ -477,17 +505,27 @@ def _make_cms_guide_sections(project, records):
     return sections, unverified, bool(cms_reports), [name for name, _ in cms_reports]
 
 
-def generate_document_draft(project_id, document_type):
-    """Create a conservative, template-shaped draft without inferring test outcomes."""
+def generate_document_draft(project_id, document_type, client_id=None):
+    """Create a conservative, template-shaped draft without inferring test outcomes.
+
+    Args:
+        project_id: Project identifier.
+        document_type: One of UAT, UAT_Web, UAT_CMS, User_Guide_Web,
+            User_Guide_CMS.
+        client_id: Optional client namespace. When provided, the project,
+            reports, evidence, test cases, and stored document are resolved
+            inside that client's namespace. When None (default), the legacy
+            single-tenant namespace is used, preserving previous behavior.
+    """
     if document_type not in ("UAT", "UAT_Web", "UAT_CMS", "User_Guide_Web", "User_Guide_CMS"):
         raise ValueError("Jenis dokumen tidak didukung.")
     # Backward-compatible alias: legacy "UAT" is the Website UAT.
     if document_type == "UAT":
         document_type = "UAT_Web"
-    project = get_project(project_id)
+    project = get_project(project_id, client_id=client_id)
     project["project_id"] = project_id
-    records = _reports(project_id)
-    evidence_records = list_evidence(project_id)
+    records = _reports(project_id, client_id=client_id)
+    evidence_records = list_evidence(project_id, client_id=client_id)
     titles = {
         "UAT_Web": "Dokumen User Acceptance Testing - Website",
         "UAT_CMS": "Dokumen User Acceptance Testing - CMS",
@@ -513,7 +551,9 @@ def generate_document_draft(project_id, document_type):
             sources.append(test_run_name)
         if result is None:
             result = {"pages": [], "findings": []}
-        sections, unverified = _make_uat_sections(project, result, evidence_records, test_run_result)
+        sections, unverified = _make_uat_sections(
+            project, result, evidence_records, test_run_result, client_id=client_id
+        )
         status = "NEEDS_REVIEW"
     elif document_type == "UAT_CMS":
         sections, unverified, cms_source_available, cms_sources = _make_cms_guide_sections(project, records)
@@ -525,7 +565,9 @@ def generate_document_draft(project_id, document_type):
         if result is None:
             raise ValueError("BLOCKED: laporan Generic UAT/observasi website belum tersedia.")
         sources.append(report_name)
-        sections, unverified = _make_web_guide_sections(project, result, evidence_records)
+        sections, unverified = _make_web_guide_sections(
+            project, result, evidence_records, client_id=client_id
+        )
         status = "NEEDS_REVIEW"
     else:
         sections, unverified, cms_source_available, cms_sources = _make_cms_guide_sections(project, records)
@@ -564,8 +606,10 @@ def generate_document_draft(project_id, document_type):
         status=status,
         source_summary={"report_files": sources, "evidence_count": len(evidence_records)},
         unverified_sections=unverified,
+        client_id=client_id,
     )
 
 
-def list_project_document_drafts(project_id, document_type=None):
-    return list_documents(project_id, document_type)
+def list_project_document_drafts(project_id, document_type=None, client_id=None):
+    """List project documents, optionally scoped to a client namespace."""
+    return list_documents(project_id, document_type, client_id=client_id)

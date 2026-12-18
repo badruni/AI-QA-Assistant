@@ -37,6 +37,25 @@ from core.evidence_manager import EvidenceFileLock
 from core.path_safety import resolve_project_directory, resolve_project_path
 
 
+def _set_data_dir_for_test(testcase, root):
+    """Set AI_QA_DATA_DIR for one test and restore the previous value.
+
+    Restoring is mandatory: without it the variable outlives its
+    temporary directory (deleted at cleanup) and leaks into every test
+    module that runs afterwards in the same process.
+    """
+    previous = os.environ.get("AI_QA_DATA_DIR")
+    os.environ["AI_QA_DATA_DIR"] = str(root)
+
+    def _restore():
+        if previous is None:
+            os.environ.pop("AI_QA_DATA_DIR", None)
+        else:
+            os.environ["AI_QA_DATA_DIR"] = previous
+
+    testcase.addCleanup(_restore)
+
+
 def _make_project(root, pid):
     pdir = root / pid
     (pdir / "evidence" / "screenshots").mkdir(parents=True, exist_ok=True)
@@ -55,7 +74,7 @@ class TestEvidenceConcurrencyThreads(unittest.TestCase):
         _make_project(self.root, self.pid)
         self.img = self.root / self.pid / "evidence" / "screenshots" / "shot.png"
         self.img.write_bytes(b"thread-test-bytes")
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         # patch PROJECTS_DIR
         self.p1 = __import__("unittest.mock", fromlist=["patch"]).patch.object(
             evidence_manager, "PROJECTS_DIR", self.root
@@ -104,7 +123,7 @@ class TestEvidenceIntegrity(unittest.TestCase):
         _make_project(self.root, self.pid)
         self.img = self.root / self.pid / "evidence" / "screenshots" / "shot.png"
         self.img.write_bytes(b"integrity-bytes")
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         from unittest.mock import patch
         self.p1 = patch.object(evidence_manager, "PROJECTS_DIR", self.root)
         self.p2 = patch.object(project_manager, "PROJECTS_DIR", self.root)
@@ -172,7 +191,7 @@ class TestProjectIsolation(unittest.TestCase):
         _make_project(self.root, "PROJB")
         self.imgA = self.root / "PROJA" / "evidence" / "screenshots" / "a.png"
         self.imgA.write_bytes(b"a-bytes")
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         from unittest.mock import patch
         self.p1 = patch.object(evidence_manager, "PROJECTS_DIR", self.root)
         self.p2 = patch.object(project_manager, "PROJECTS_DIR", self.root)
@@ -205,7 +224,7 @@ class TestAtomicWriteRecovery(unittest.TestCase):
         _make_project(self.root, "PROJW")
         self.img = self.root / "PROJW" / "evidence" / "screenshots" / "w.png"
         self.img.write_bytes(b"w")
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         from unittest.mock import patch
         self.p1 = patch.object(evidence_manager, "PROJECTS_DIR", self.root)
         self.p2 = patch.object(project_manager, "PROJECTS_DIR", self.root)
@@ -245,7 +264,7 @@ class TestCrossProcessConcurrency(unittest.TestCase):
         _make_project(self.root, "PROJCP")
         for i in range(4):
             (self.root / "PROJCP" / "evidence" / "screenshots" / f"cp{i}.png").write_bytes(f"cp-{i}".encode())
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
 
     def test_cross_process_registration(self):
         # worker script
@@ -301,7 +320,7 @@ class TestLockHolderNotStealable(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         _make_project(self.root, "LOCKPROJ")
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         from unittest.mock import patch
         self.p1 = patch.object(evidence_manager, "PROJECTS_DIR", self.root)
         self.p2 = patch.object(project_manager, "PROJECTS_DIR", self.root)

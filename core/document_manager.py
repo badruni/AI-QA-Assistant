@@ -5,6 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import threading
+import time
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -20,6 +22,53 @@ _SENSITIVE_PARTS = (
     "password", "passwd", "token", "secret", "cookie",
     "credential", "authorization", "api_key", "apikey",
 )
+
+# ---------- G15: manifest concurrency locking ----------
+
+# Per-document manifest locks to prevent lost updates during concurrent
+# read-modify-write of the manifest (create_version / acknowledge_unverified).
+_manifest_locks: dict = {}
+_manifest_locks_guard = threading.Lock()
+
+
+def _manifest_lock_key(project_id: str, document_id: str,
+                       client_id: str | None) -> str:
+    return f"{project_id}:{client_id or ''}:{document_id}"
+
+
+def _get_manifest_lock(project_id: str, document_id: str,
+                       client_id: str | None) -> threading.Lock:
+    key = _manifest_lock_key(project_id, document_id, client_id)
+    with _manifest_locks_guard:
+        lock = _manifest_locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _manifest_locks[key] = lock
+        return lock
+
+
+def _find_version_by_idempotency_key(folder, idempotency_key: str):
+    """Scan existing versions for one whose source_summary carries the
+    given idempotency key. Returns the version dict or None."""
+    manifest_path = folder / "manifest.json"
+    if not manifest_path.is_file():
+        return None
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    for entry in manifest.get("versions", []):
+        version_file = folder / entry.get("file", "")
+        if not version_file.is_file():
+            continue
+        try:
+            version = json.loads(version_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        source_summary = version.get("source_summary") or {}
+        if source_summary.get("idempotency_key") == idempotency_key:
+            return version
+    return None
 
 
 def _now():
@@ -207,8 +256,32 @@ def create_document(
     unverified_sections=None,
     resolved_unverified=None,
     client_id=None,
+    idempotency_key: str | None = None,
 ):
-    """Create a new document and its first immutable version."""
+    """Create a new document and its first immutable version.
+
+    When ``idempotency_key`` is provided, existing documents in the project are
+    scanned first: if a version already carries that key in its
+    ``source_summary``, that document is returned without creating a new one.
+    This makes a retry of the same logical operation idempotent while still
+    allowing an explicit new operation (different key or no key) to create a
+    new document.
+    """
+    # G15 idempotency: scan existing documents for a matching key.
+    if idempotency_key:
+        existing_docs = list_documents(project_id, client_id=client_id)
+        for doc_info in existing_docs:
+            doc_id = doc_info["document_id"]
+            try:
+                record = get_document(project_id, doc_id,
+                                      client_id=client_id)
+                version = record["version"]
+            except (FileNotFoundError, ValueError, OSError, KeyError):
+                continue
+            ss = version.get("source_summary") or {}
+            if ss.get("idempotency_key") == idempotency_key:
+                return get_document(project_id, doc_id, client_id=client_id)
+
     project_dir = _project_dir(project_id, client_id=client_id)
     document_type = _validate_type(document_type)
     _validate_status(status)
@@ -225,8 +298,11 @@ def create_document(
     folder = docs_root / document_id
     folder.mkdir()
     try:
+        ss = dict(source_summary or {})
+        if idempotency_key:
+            ss["idempotency_key"] = idempotency_key
         version = _prepare_version(
-            content, status, source_summary,
+            content, status, ss,
             unverified_sections or [], resolved_unverified or [],
         )
         version_name = "v0001.json"
@@ -267,32 +343,72 @@ def create_version(
     unverified_sections=None,
     resolved_unverified=None,
     client_id=None,
+    idempotency_key: str | None = None,
 ):
     """Append a new version; existing version files are never overwritten.
 
     A new version may be created from any state, so a draft can be revised
     without first approving it. Approved versions remain immutable on disk
     because each version is written to its own file.
+
+    When ``idempotency_key`` is provided, the manifest is scanned first: if an
+    existing version already carries that key in its ``source_summary``, that
+    version's document is returned without creating a new version. This makes a
+    retry of the same logical operation idempotent while still allowing an
+    explicit new operation (different key or no key) to create a new version.
     """
     folder, manifest = _load_manifest(project_id, document_id, client_id=client_id)
-    version_number = max(item["version"] for item in manifest["versions"]) + 1
-    version = _prepare_version(
-        content, status, source_summary,
-        unverified_sections or [], resolved_unverified or [],
-    )
-    version_name = f"v{version_number:04d}.json"
-    _write_new_json(folder / version_name, version)
-    manifest["versions"].append({
-        "version": version_number,
-        "file": version_name,
-        "status": version["status"],
-        "content_sha256": version["content_sha256"],
-        "created_at": version["created_at"],
-        "approved_at": None,
-    })
-    manifest["current_version"] = version_number
-    manifest["updated_at"] = _now()
-    _atomic_replace_json(folder / "manifest.json", manifest)
+
+    # G15 idempotency: return existing version if key matches.
+    if idempotency_key:
+        existing = _find_version_by_idempotency_key(folder, idempotency_key)
+        if existing is not None:
+            return get_document(project_id, document_id, client_id=client_id)
+
+    # G15 concurrency: hold the manifest lock across the entire read-modify-write
+    # to prevent lost updates when multiple threads create versions simultaneously.
+    lock = _get_manifest_lock(project_id, document_id, client_id)
+    with lock:
+        # Re-load manifest under lock in case another thread updated it.
+        folder, manifest = _load_manifest(project_id, document_id, client_id=client_id)
+
+        # Re-check idempotency under lock.
+        if idempotency_key:
+            existing = _find_version_by_idempotency_key(folder, idempotency_key)
+            if existing is not None:
+                return get_document(project_id, document_id, client_id=client_id)
+
+        version_number = max(item["version"] for item in manifest["versions"]) + 1
+        version = _prepare_version(
+            content, status, source_summary,
+            unverified_sections or [], resolved_unverified or [],
+        )
+        version_name = f"v{version_number:04d}.json"
+        _write_new_json(folder / version_name, version)
+        manifest["versions"].append({
+            "version": version_number,
+            "file": version_name,
+            "status": version["status"],
+            "content_sha256": version["content_sha256"],
+            "created_at": version["created_at"],
+            "approved_at": None,
+        })
+        manifest["current_version"] = version_number
+        manifest["updated_at"] = _now()
+        _atomic_replace_json(folder / "manifest.json", manifest)
+
+    # Store idempotency key in the written version for future lookups.
+    if idempotency_key:
+        version_path = folder / f"v{version_number:04d}.json"
+        try:
+            version_data = json.loads(version_path.read_text(encoding="utf-8"))
+            ss = version_data.get("source_summary") or {}
+            ss["idempotency_key"] = idempotency_key
+            version_data["source_summary"] = ss
+            _atomic_replace_json(version_path, version_data)
+        except (OSError, json.JSONDecodeError):
+            pass
+
     return get_document(project_id, document_id, client_id=client_id)
 
 

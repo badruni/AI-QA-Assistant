@@ -28,6 +28,25 @@ from core.path_safety import resolve_project_directory, resolve_project_path
 from core.project_manager import create_project
 
 
+def _set_data_dir_for_test(testcase, root):
+    """Set AI_QA_DATA_DIR for one test and restore the previous value.
+
+    Restoring is mandatory: without it the variable outlives its
+    temporary directory (deleted at cleanup) and leaks into every test
+    module that runs afterwards in the same process.
+    """
+    previous = os.environ.get("AI_QA_DATA_DIR")
+    os.environ["AI_QA_DATA_DIR"] = str(root)
+
+    def _restore():
+        if previous is None:
+            os.environ.pop("AI_QA_DATA_DIR", None)
+        else:
+            os.environ["AI_QA_DATA_DIR"] = previous
+
+    testcase.addCleanup(_restore)
+
+
 def _make_png(path, width, height):
     """Tulis PNG solid-colour tanpa dependensi eksternal."""
     raw = (b"\x00" + bytes([40, 90, 160]) * width) * height
@@ -86,7 +105,7 @@ class DocumentViewerPathSafetyTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         self.data_patch = patch.object(data_paths, "DATA_ROOT", self.root)
         self.data_patch.start()
         self.addCleanup(self.data_patch.stop)
@@ -177,7 +196,7 @@ class DocumentViewerClientIsolationTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         self.data_patch = patch.object(data_paths, "DATA_ROOT", self.root)
         self.data_patch.start()
         self.addCleanup(self.data_patch.stop)
@@ -263,7 +282,7 @@ class DocumentViewerLegacyCompatibilityTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         self.data_patch = patch.object(data_paths, "DATA_ROOT", self.root)
         self.data_patch.start()
         self.addCleanup(self.data_patch.stop)

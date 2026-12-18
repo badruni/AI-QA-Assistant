@@ -1,7 +1,9 @@
 import json
 import os
+import shutil
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,6 +18,13 @@ _ORIGINAL_AI_QA_DATA_DIR = os.environ.get("AI_QA_DATA_DIR")
 if not _UNDER_RUNNER:
     os.environ["AI_QA_DATA_DIR"] = str(_TMP)
 
+
+def _cleanup_dq_tmp():
+    """Clean up the module-level _TMP directory after test module completion."""
+    if _TMP.exists():
+        shutil.rmtree(_TMP)
+
+
 import atexit
 
 
@@ -29,6 +38,7 @@ def _restore_ai_qa_data_dir():
 
 
 atexit.register(_restore_ai_qa_data_dir)
+atexit.register(_cleanup_dq_tmp)
 
 from core import project_manager, report_manager, evidence_manager
 from core.test_case_model import create_test_case, set_test_case_review, get_test_case
@@ -52,6 +62,26 @@ def _make_project(root, pid):
     return pdir
 
 
+def _set_data_dir_for_test(testcase, root):
+    """Set AI_QA_DATA_DIR for one test and restore the previous value.
+
+    Restoring is mandatory: without it the variable keeps pointing at a
+    temporary directory that is deleted at cleanup time and leaks into
+    every test module that runs afterwards in the same process (observed
+    to break tests.test_isolated_runner when modules run in one batch).
+    """
+    previous = os.environ.get("AI_QA_DATA_DIR")
+    os.environ["AI_QA_DATA_DIR"] = str(root)
+
+    def _restore():
+        if previous is None:
+            os.environ.pop("AI_QA_DATA_DIR", None)
+        else:
+            os.environ["AI_QA_DATA_DIR"] = previous
+
+    testcase.addCleanup(_restore)
+
+
 class TestUATPageMapping(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -59,7 +89,7 @@ class TestUATPageMapping(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.pid = "UATP"
         self.pdir = _make_project(self.root, self.pid)
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         self.pm = patch.object(project_manager, "PROJECTS_DIR", self.root)
         self.pm.start(); self.addCleanup(self.pm.stop)
         self.gm = patch.object(gen, "PROJECTS_DIR", self.root)
@@ -97,7 +127,7 @@ class TestEvidenceTraceability(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.pid = "EVP"
         self.pdir = _make_project(self.root, self.pid)
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         self.pm = patch.object(project_manager, "PROJECTS_DIR", self.root)
         self.pm.start(); self.addCleanup(self.pm.stop)
         self.gm = patch.object(gen, "PROJECTS_DIR", self.root)
@@ -110,10 +140,8 @@ class TestEvidenceTraceability(unittest.TestCase):
         from datetime import datetime, timedelta, timezone
         from core import authorization_manager
         authorization_manager.create_authorization(
-            project_id=self.pid,
-            target_url=target_url,
-            authorized_by="QA Manager",
-            scope=["frontend", "read_only"],
+            project_id=self.pid, target_url=target_url,
+            authorized_by="QA Manager", scope=["frontend", "read_only"],
             expires_at=(datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
         )
 
@@ -142,7 +170,7 @@ class TestEvidenceTraceability(unittest.TestCase):
         ss = self.pdir / "evidence" / "screenshots" / "missing.png"
         ss.write_bytes(b"\x89PNG\r\n\x1a\n")
         rec = register_evidence(project_id=self.pid, file_path=ss, evidence_type="screenshot",
-                               source="test_execution_engine", title="t")
+                                source="test_execution_engine", title="t")
         ss.unlink()
         self.assertFalse(verify_evidence(self.pid, rec["evidence_id"]))
 
@@ -172,8 +200,8 @@ class TestEvidenceTraceability(unittest.TestCase):
             from core.path_safety import resolve_project_path
             profile_dir = resolve_project_path(self.pdir, "browser_profile")
             run = execute_test_run(self.pid, run.run_id, base, self.pdir,
-                                  projects_dir=self.root, timeout_ms=5000,
-                                  require_authorization=False, profile_dir=profile_dir)
+                                   projects_dir=self.root, timeout_ms=5000,
+                                   require_authorization=False, profile_dir=profile_dir)
             er = run.execution_results[0]
             self.assertTrue(er.get("evidence_ids"), "evidence_ids should not be empty")
             eid = er["evidence_ids"][0]
@@ -204,7 +232,7 @@ class TestGuideDOCXExport(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.pid = "GUIDE"
         self.pdir = _make_project(self.root, self.pid)
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         self.pm = patch.object(project_manager, "PROJECTS_DIR", self.root)
         self.pm.start(); self.addCleanup(self.pm.stop)
         self.gm = patch.object(gen, "PROJECTS_DIR", self.root)
@@ -217,8 +245,7 @@ class TestGuideDOCXExport(unittest.TestCase):
                 {"url": "http://127.0.0.1:8000/", "title": "Home", "page_type": "homepage",
                  "http_status": 200, "status": "Passed", "component_counts": {"buttons": 2},
                  "internal_links": []}
-            ]}}
-        }), encoding="utf-8")
+            ]}}}), encoding="utf-8")
 
     def test_guide_generates_and_exports_docx(self):
         rec = gen.generate_document_draft(self.pid, "User_Guide_Web")
@@ -281,6 +308,26 @@ class TestSafeBundle(unittest.TestCase):
 class TestIsolation(unittest.TestCase):
     """Regression: test data must never leak into the user's DataRoot."""
 
+    def setUp(self):
+        self.project_id = f"ISOTEST-{uuid.uuid4().hex[:8]}"
+
+    def tearDown(self):
+        # Hanya bersihkan project yang dibuat oleh test ini sendiri,
+        # berada di bawah DataRoot sementara (PROJECTS_DIR).
+        # Validasi containment sebelum cleanup; tolak symlink/junction dan root.
+        project_dir = Path(project_manager.PROJECTS_DIR) / self.project_id
+        if project_dir.exists():
+            # Pastikan bukan symlink atau junction sebelum dihapus
+            if project_dir.is_symlink() or getattr(project_dir, "is_junction", lambda: False)():
+                return
+            # Pastikan berada di bawah PROJECTS_DIR dan bukan root itself
+            try:
+                projects_root = Path(project_manager.PROJECTS_DIR).resolve()
+                if str(project_dir.resolve()).startswith(str(projects_root)):
+                    shutil.rmtree(project_dir)
+            except Exception:
+                pass
+
     def test_module_uses_isolated_dataroot(self):
         user_root = Path("C:/Users/ASUS/AI_QA_Assistant_Data")
         self.assertNotEqual(project_manager.PROJECTS_DIR, user_root / "projects")
@@ -288,9 +335,9 @@ class TestIsolation(unittest.TestCase):
 
     def test_create_project_stays_in_tmp(self):
         project_manager.create_project(
-            "ISOTEST", "Iso", "http://127.0.0.1:8000/", ""
+            self.project_id, "Iso", "http://127.0.0.1:8000/", ""
         )
-        user_proj = Path("C:/Users/ASUS/AI_QA_Assistant_Data/projects/ISOTEST")
+        user_proj = Path("C:/Users/ASUS/AI_QA_Assistant_Data/projects") / self.project_id
         self.assertFalse(user_proj.exists())
 
 

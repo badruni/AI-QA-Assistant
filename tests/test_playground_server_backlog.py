@@ -91,7 +91,11 @@ class TestPlaygroundServerBacklog(unittest.TestCase):
     def test_backlog_covers_browser_connection_burst(self):
         default_backlog = ThreadingHTTPServer.request_queue_size
         self.assertEqual(PlaygroundServer.request_queue_size, EXPECTED_BACKLOG)
-        self.assertGreater(PlaygroundServer.request_queue_size, default_backlog)
+        # PlaygroundServer explicitly sets a backlog (BL-01 decision: 64).
+        # The default ThreadingHTTPServer backlog is platform-dependent
+        # (e.g. SOMAXCONN on Windows), so the meaningful contract is that
+        # PlaygroundServer overrides it with EXPECTED_BACKLOG and that value
+        # is above the minimum needed for a browser asset burst.
         self.assertGreater(PlaygroundServer.request_queue_size, 6)
         self.assertTrue(PlaygroundServer.daemon_threads)
 

@@ -45,6 +45,25 @@ from modules import documentation_generator as gen
 from core.document_content_model import DOCUMENT_TYPES as CONTENT_TYPES
 
 
+def _set_data_dir_for_test(testcase, root):
+    """Set AI_QA_DATA_DIR for one test and restore the previous value.
+
+    Restoring is mandatory: without it the variable outlives its
+    temporary directory (deleted at cleanup) and leaks into every test
+    module that runs afterwards in the same process.
+    """
+    previous = os.environ.get("AI_QA_DATA_DIR")
+    os.environ["AI_QA_DATA_DIR"] = str(root)
+
+    def _restore():
+        if previous is None:
+            os.environ.pop("AI_QA_DATA_DIR", None)
+        else:
+            os.environ["AI_QA_DATA_DIR"] = previous
+
+    testcase.addCleanup(_restore)
+
+
 def _make_project(root, pid):
     pdir = root / pid
     pdir.mkdir(parents=True, exist_ok=True)
@@ -64,7 +83,7 @@ class TestReviewAndExecution(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.pid = "DEMO"
         self.pdir = _make_project(self.root, self.pid)
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         self.pm = patch.object(project_manager, "PROJECTS_DIR", self.root)
         self.pm.start()
         self.addCleanup(self.pm.stop)
@@ -136,7 +155,7 @@ class TestAuthorizationGuard(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.pid = "DEMO"
         self.pdir = _make_project(self.root, self.pid)
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         self.pm = patch.object(project_manager, "PROJECTS_DIR", self.root)
         self.pm.start()
         self.addCleanup(self.pm.stop)
@@ -186,7 +205,7 @@ class TestDocumentLifecycleAndGuide(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.pid = "DEMO"
         self.pdir = _make_project(self.root, self.pid)
-        os.environ["AI_QA_DATA_DIR"] = str(self.root)
+        _set_data_dir_for_test(self, self.root)
         self.pm = patch.object(project_manager, "PROJECTS_DIR", self.root)
         self.pm.start()
         self.addCleanup(self.pm.stop)
